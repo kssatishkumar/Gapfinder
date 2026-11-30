@@ -91,7 +91,7 @@ The site's S3 bucket is kept if the stack is deleted (emptying it automatically 
 
 ### Deploy from your own computer
 
-Anyone in the `mbq-deployers` IAM group can deploy. The group's `MyBigQuestDeploy` policy only lets them run CDK's deploy and upload roles, upload the site, and clear the CloudFront cache. They can't read the student data, sign in to the AWS console, or touch anything else in the account.
+Anyone in the `mbq-deployers` IAM group can deploy. The group's `MyBigQuestDeploy` policy only lets them run CDK's deploy and upload roles, read the app's stack templates (CDK compares them before deploying), upload the site, and clear the CloudFront cache. It deliberately doesn't allow CDK's lookup role, which can read every table. They can't read the student data, sign in to the AWS console, or touch anything else in the account.
 
 **One-time setup:**
 
