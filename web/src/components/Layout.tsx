@@ -3,7 +3,8 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { SHOW_MENTORS } from '../lib/features';
 
 export function Layout() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const review = pathname === '/school-review' || (pathname === '/gapfinder' && new URLSearchParams(search).get('preview') === '1');
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
 
   return (
@@ -20,7 +21,7 @@ export function Layout() {
       <footer className="wrap footer">
         <span style={{ fontFamily: 'var(--font-heading)', fontSize: 16, color: 'var(--color-text)' }}>My Big Quest</span>
         {pathname === '/' && <span>Built from a survey of 28 students in grades 7–9.</span>}
-        <span className="footer-note">No sign-up. Quiz answers are saved with the name you give.</span>
+        <span className="footer-note">{review ? 'Review preview. Fictional examples; demo answers are not saved.' : 'No sign-up. Quiz answers are saved with the name you give.'}</span>
       </footer>
     </div>
   );

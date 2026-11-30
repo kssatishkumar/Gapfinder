@@ -2,7 +2,7 @@
 // The same objects become API Gateway "models" (infra/) and validate requests in the local mock API,
 // so the rules can't drift apart. Answers are generated from the quiz questions: only known question
 // ids and option ids are accepted.
-import { QUESTIONS, QUESTION_COUNT, TEXT_MAX, AREAS } from './quiz';
+import { ALL_QUESTIONS, MAX_SAVED_QUESTION_COUNT, TEXT_MAX, ALL_AREAS } from './quiz';
 import { MENTOR_SEED } from './mentors';
 import { RATINGS, REQUEST_STATUSES } from './constants';
 
@@ -20,7 +20,7 @@ const obj = (properties: Record<string, JsonSchema>, required = Object.keys(prop
 export const answersSchema: JsonSchema = {
   type: 'object',
   additionalProperties: false,
-  properties: Object.fromEntries(QUESTIONS.flatMap(q => [
+  properties: Object.fromEntries(ALL_QUESTIONS.flatMap(q => [
     [q.id, { type: 'string', enum: q.options.map(o => o.id) }],
     ...(q.text ? [[q.id + '_text', { type: 'string', maxLength: TEXT_MAX }]] : []),
   ])),
@@ -32,7 +32,7 @@ export const sessionPutSchema = obj({
   clientId: uuid,
   name: { type: 'string', minLength: 1, maxLength: NAME_MAX, pattern: '\\S' },
   answers: answersSchema,
-  pos: { type: 'integer', minimum: 0, maximum: QUESTION_COUNT },
+  pos: { type: 'integer', minimum: 0, maximum: MAX_SAVED_QUESTION_COUNT },
   completed: { type: 'boolean' },
 });
 
@@ -42,7 +42,7 @@ export const feedbackPostSchema = obj({
   sessionId: uuidOrNull,
   rating: { type: 'string', enum: [...RATINGS] },
   // anyOf instead of an enum containing null: CloudFormation templates can't hold null values.
-  useful: { anyOf: [{ type: 'string', enum: AREAS.map(a => a.k) }, { type: 'null' }] },
+  useful: { anyOf: [{ type: 'string', enum: ALL_AREAS.map(a => a.k) }, { type: 'null' }] },
   wrong: { type: 'string', maxLength: 2000 },
   wish: { type: 'string', maxLength: 2000 },
 });

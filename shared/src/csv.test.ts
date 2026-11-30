@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { csvCell, csvDate, feedbackCsv, overviewCsv, sessionsCsv, toCsv } from './csv';
-import { AREAS, QUESTIONS } from './quiz';
+import { AREAS, ALL_AREAS, ALL_QUESTIONS } from './quiz';
+import { EXAMPLE_PROFILES } from './patterns';
 
 /** Minimal RFC 4180 parser, to check the files read back exactly. */
 function parse(csv: string): string[][] {
@@ -48,8 +49,8 @@ test('sessions: one column per question and area result; unfinished rows have no
   const partial = { ...done, id: 's2', name: null, answers: { grade: '7' }, pos: 1, completedAt: null };
   const [header, a, b] = parse(sessionsCsv([done, partial]));
   const col = (row: string[], name: string) => row[header.indexOf(name)];
-  const textQ = QUESTIONS.filter(q => q.text);
-  assert.equal(header.length, 9 + (QUESTIONS.length - 1) + textQ.length + AREAS.length + 1);
+  const textQ = ALL_QUESTIONS.filter(q => q.text);
+  assert.equal(header.length, 9 + (ALL_QUESTIONS.length - 1) + textQ.length + ALL_AREAS.length + 2);
   assert.equal(col(a, 'Name'), 'Maya');
   assert.equal(col(a, 'Grade'), '9');
   assert.equal(col(a, 'Started'), '2026-11-19 19:37');
@@ -68,6 +69,19 @@ test('sessions: one column per question and area result; unfinished rows have no
   assert.ok(!anonHeader.includes('Name'), 'no Name column');
   assert.ok(!anon.includes('Maya'), 'name not anywhere in the row');
   assert.equal(anonHeader.length, header.length - 1);
+});
+
+test('new reflection exports identify patterns without claiming other areas are covered', () => {
+  const t = Date.now();
+  const row = { id: 'p1', clientId: 'c', name: 'Sample', answers: EXAMPLE_PROFILES[0].answers, pos: 13, createdAt: t, updatedAt: t, completedAt: t };
+  const [header, values] = parse(sessionsCsv([row]));
+  const value = (name: string) => values[header.indexOf(name)];
+  assert.equal(value('Assessment version'), 'Patterns v1');
+  assert.equal(value('Result: Give an interest a small practical outlet'), 'possible pattern');
+  assert.equal(value('Result: Recognize experience you already have'), 'not surfaced');
+  assert.equal(value('Result: How hard your classes are'), '', 'no legacy scoring on new answers');
+  const overview = parse(overviewCsv([row], []));
+  assert.deepEqual(overview.find(r => r[0] === 'Give an interest a small practical outlet'), ['Give an interest a small practical outlet', '1', '1']);
 });
 
 test('overview: counts by area for all grades and each grade with data; no personal data', () => {

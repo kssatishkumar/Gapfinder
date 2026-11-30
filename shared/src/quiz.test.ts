@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AREAS, QUESTION_COUNT, cleanAnswers, summarize, answerLabel } from './quiz';
+import { QUESTION_COUNT, QUESTIONS, cleanAnswers, summarize, answerLabel } from './quiz';
+import { MIDDLE_QUESTIONS, HIGH_QUESTIONS } from './pathways';
 
-test('there is one grade question plus one per area', () => {
-  assert.equal(QUESTION_COUNT, AREAS.length + 1);
-  assert.equal(QUESTION_COUNT, 9);
+test('the new reflection has two complete paths and unique schema ids', () => {
+  assert.equal(QUESTION_COUNT, 12);
+  assert.equal(MIDDLE_QUESTIONS.length, 12);
+  assert.equal(HIGH_QUESTIONS.length, 12);
+  assert.equal(new Set(QUESTIONS.map(q => q.id)).size, QUESTIONS.length);
 });
 
 test('unanswered areas count as gaps', () => {

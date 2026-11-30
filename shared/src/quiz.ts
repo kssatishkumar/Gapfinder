@@ -1,5 +1,7 @@
 // GapFinder quiz content and scoring, ported from prototype/My Big Quest v6.dc.html.
 // Shared by the web app (to render) and the API (to score what gets stored).
+import { PATTERN_QUESTIONS, PATTERN_AREAS, findInsights, isPatternAnswers } from './patterns';
+import { PATHWAY_QUESTIONS, PATHWAY_AREAS, MIDDLE_QUESTIONS, HIGH_QUESTIONS, isPathwayAnswers, questionsFor } from './pathways';
 
 export type Status = 'gap' | 'partly' | 'covered';
 export type Answers = Record<string, string>;
@@ -68,12 +70,20 @@ export interface Question { id: string; title: string; help?: string; text?: { l
 
 export const GRADES = [6, 7, 8, 9, 10, 11, 12];
 
-export const QUESTIONS: Question[] = [
+export const LEGACY_QUESTIONS: Question[] = [
   { id: 'grade', title: 'What grade are you in?', options: GRADES.map(g => ({ id: String(g), label: g + 'th' })) },
   ...AREAS.map(a => ({ id: a.k, title: a.q, help: a.help, text: a.text, options: a.opts.map((l, i) => ({ id: 'a' + i, label: l })) })),
 ];
 
-export const QUESTION_COUNT = QUESTIONS.length;
+export const QUESTIONS = PATHWAY_QUESTIONS;
+// Retain the old schema and labels so historical records are not reinterpreted.
+export const ALL_QUESTIONS: Question[] = [...QUESTIONS, ...PATTERN_QUESTIONS.filter(q => q.id !== 'grade'), ...LEGACY_QUESTIONS.filter(q => q.id !== 'grade')];
+export const ALL_AREAS = [...AREAS, ...PATTERN_AREAS, ...PATHWAY_AREAS];
+
+export const QUESTION_COUNT = Math.max(MIDDLE_QUESTIONS.length, HIGH_QUESTIONS.length);
+export const MAX_SAVED_QUESTION_COUNT = Math.max(QUESTION_COUNT, PATTERN_QUESTIONS.length, LEGACY_QUESTIONS.length);
+export const assessmentQuestions = (answers: Answers): Question[] => isPathwayAnswers(answers) ? questionsFor(answers) : Object.keys(answers).some(k => k.startsWith('p_')) ? PATTERN_QUESTIONS : LEGACY_QUESTIONS;
+export const assessmentComplete = (answers: Answers) => assessmentQuestions(answers).every(q => q.options.some(o => o.id === answers[q.id]));
 export const TEXT_MAX = 40;
 
 export const statusOf = (a: Area, id: string | undefined): Status => {
@@ -93,6 +103,10 @@ export interface Summary {
 
 /** Compact, storable summary of a set of answers. */
 export function summarize(answers: Answers): Summary {
+  if (isPatternAnswers(answers)) {
+    const insights = findInsights(answers), g = Number(answers.grade);
+    return { grade: GRADES.includes(g) ? g : null, statuses: Object.fromEntries(insights.map(i => [i.id, 'gap' as Status])), gapCount: insights.length, partlyCount: 0, coveredCount: 0 };
+  }
   const statuses = Object.fromEntries(AREAS.map(a => [a.k, statusOf(a, answers[a.k])])) as Record<string, Status>;
   const vals = Object.values(statuses);
   const g = Number(answers.grade);
@@ -108,7 +122,7 @@ export function summarize(answers: Answers): Summary {
 /** Keep only known question ids, valid option ids and trimmed short text. */
 export function cleanAnswers(raw: Record<string, unknown>): Answers {
   const out: Answers = {};
-  for (const q of QUESTIONS) {
+  for (const q of ALL_QUESTIONS) {
     const v = raw[q.id];
     if (typeof v === 'string' && q.options.some(o => o.id === v)) out[q.id] = v;
     const t = raw[q.id + '_text'];
@@ -118,7 +132,7 @@ export function cleanAnswers(raw: Record<string, unknown>): Answers {
 }
 
 export const answerLabel = (qid: string, answers: Answers): string => {
-  const q = QUESTIONS.find(x => x.id === qid);
+  const q = ALL_QUESTIONS.find(x => x.id === qid);
   const o = q?.options.find(x => x.id === answers[qid]);
   const text = answers[qid + '_text'];
   return (o ? o.label : 'Skipped') + (text ? ' (' + text + ')' : '');

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AREAS, QUESTION_COUNT, cleanAnswers, summarize, type Answers } from '@mbq/shared';
+import { AREAS, cleanAnswers, summarize, findInsights, isPatternAnswers, isPathwayComplete, questionsFor, keepPathwayAnswers, type Answers } from '@mbq/shared';
 import { api } from './api';
 import { clientId, load, save } from './storage';
 
-const KEY = 'mbq-quiz';
+// A separate key prevents interpreting old answer positions as new questions.
+const KEY = 'mbq-quiz-pathways-v1';
 
 export interface QuizState {
   sessionId: string;
@@ -18,11 +19,12 @@ const fresh = (): QuizState => ({ sessionId: crypto.randomUUID(), name: '', star
 /** Read-only peek at the saved quiz, for other pages (e.g. to prefill a mentor request). */
 export function savedQuiz(): QuizState & { done: boolean } {
   const s = { ...fresh(), ...load<Partial<QuizState>>(KEY, {}) };
-  return { ...s, done: s.started && s.pos >= QUESTION_COUNT };
+  return { ...s, done: s.started && isPathwayComplete(s.answers) && s.pos >= questionsFor(s.answers).length };
 }
 
 /** Gap titles from a finished quiz, biggest gaps first. */
 export function gapTitles(answers: Answers): string[] {
+  if (isPatternAnswers(answers)) return findInsights(answers).map(i => i.title);
   const st = summarize(answers).statuses;
   return AREAS.filter(a => st[a.k] !== 'covered')
     .sort((a, b) => (st[a.k] === 'gap' ? 0 : 1) - (st[b.k] === 'gap' ? 0 : 1))
@@ -45,7 +47,7 @@ export function useQuiz() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       setSaveStatus('saving');
-      api.saveSession({ id: s.sessionId, clientId, name, answers: cleanAnswers(s.answers), pos: s.pos, completed: s.pos >= QUESTION_COUNT })
+      api.saveSession({ id: s.sessionId, clientId, name, answers: cleanAnswers(s.answers), pos: s.pos, completed: isPathwayComplete(s.answers) && s.pos >= questionsFor(s.answers).length })
         .then(() => setSaveStatus('saved'))
         .catch(() => setSaveStatus('offline'));
     }, 600);
@@ -53,9 +55,14 @@ export function useQuiz() {
   }, [s.sessionId, s.name, s.started, s.pos, s.answers]);
 
   const update = useCallback((patch: Partial<QuizState> | ((p: QuizState) => Partial<QuizState>)) =>
-    setS(p => ({ ...p, ...(typeof patch === 'function' ? patch(p) : patch) })), []);
+    setS(p => {
+      const next = { ...p, ...(typeof patch === 'function' ? patch(p) : patch) };
+      if (next.answers !== p.answers) next.answers = keepPathwayAnswers(cleanAnswers(next.answers));
+      if (next.answers.grade !== p.answers.grade) next.pos = 0;
+      return next;
+    }), []);
 
   const reset = useCallback(() => setS(fresh()), []);
 
-  return { ...s, done: s.started && s.pos >= QUESTION_COUNT, saveStatus, update, reset };
+  return { ...s, questions: questionsFor(s.answers), done: s.started && isPathwayComplete(s.answers) && s.pos >= questionsFor(s.answers).length, saveStatus, update, reset };
 }

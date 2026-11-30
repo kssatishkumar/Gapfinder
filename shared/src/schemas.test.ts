@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Ajv from 'ajv-draft-04';
 import { sessionPutSchema, feedbackPostSchema, mentorRequestPostSchema, requestStatusSchema } from './schemas';
+import { QUESTION_COUNT, MAX_SAVED_QUESTION_COUNT } from './quiz';
+import { EXAMPLE_PROFILES } from './patterns';
 
 const ajv = new Ajv({ allErrors: true });
 const check = (schema: object) => { const v = ajv.compile(schema); return (body: unknown) => v(body); };
@@ -25,8 +27,14 @@ test('session: accepts real answers, rejects unknown questions, options and long
   assert.ok(!session(noName), 'name is required');
   assert.ok(!session({ ...ok, name: '   ' }), 'blank name');
   assert.ok(!session({ ...ok, name: 'x'.repeat(61) }), 'name over 60 chars');
-  assert.ok(!session({ ...ok, pos: 10 }));
+  assert.ok(!session({ ...ok, pos: MAX_SAVED_QUESTION_COUNT + 1 }));
   assert.ok(!session({ ...ok, extra: 1 }), 'extra field');
+});
+
+test('session and feedback schemas accept the new reflection without losing historical records', () => {
+  assert.ok(session({ id, clientId, name: 'Sample', answers: EXAMPLE_PROFILES[0].answers, pos: QUESTION_COUNT, completed: true }));
+  assert.ok(!session({ id, clientId, name: 'Sample', answers: { p_curiosity: 'a9' }, pos: 1, completed: false }));
+  assert.ok(feedback({ clientId, sessionId: id, rating: 'Very helpful', useful: 'inquiry', wrong: '', wish: '' }));
 });
 
 test('feedback: rating required, useful must be an area or null', () => {

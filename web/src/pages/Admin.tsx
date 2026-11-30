@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AREAS, MENTOR_SEED, QUESTION_COUNT, REQUEST_STATUSES, summarize, sessionsCsv, feedbackCsv, overviewCsv, csvDate, type SessionRow, type FeedbackRow, type RequestRow } from '@mbq/shared';
+import { AREAS, ALL_AREAS, PATTERN_AREAS, PATHWAY_AREAS, assessmentQuestions, assessmentComplete, findInsights, isPatternAnswers, MENTOR_SEED, REQUEST_STATUSES, summarize, sessionsCsv, feedbackCsv, overviewCsv, csvDate, type SessionRow, type FeedbackRow, type RequestRow } from '@mbq/shared';
 import { api, ApiError } from '../lib/api';
 import { completeSignIn, currentToken, fetchAuthConfig, forgetToken, signIn, signOut, type AuthConfig } from '../lib/auth';
 
-const areaTitle = (k: string | null) => AREAS.find(a => a.k === k)?.title ?? '—';
+const areaTitle = (k: string | null) => ALL_AREAS.find(a => a.k === k)?.title ?? '—';
 const mentorName = (id: string) => MENTOR_SEED.find(m => m.id === id)?.name ?? id;
 const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString() : '—');
 const newestFirst = <T extends { createdAt: number }>(rows: T[]) => [...rows].sort((a, b) => b.createdAt - a.createdAt);
@@ -130,7 +130,7 @@ function Overview({ data }: { data: Data }) {
   const finished = useMemo(() => data.sessions.filter(s => s.completedAt), [data.sessions]);
   const areas = useMemo(() => {
     const counts = Object.fromEntries(AREAS.map(a => [a.k, { gap: 0, partly: 0, covered: 0 }]));
-    for (const s of finished) for (const [k, v] of Object.entries(summarize(s.answers).statuses)) counts[k][v]++;
+    for (const s of finished.filter(s => !isPatternAnswers(s.answers))) for (const [k, v] of Object.entries(summarize(s.answers).statuses)) counts[k][v]++;
     return counts;
   }, [finished]);
   const ratings = data.feedback.reduce<Record<string, number>>((acc, f) => ({ ...acc, [f.rating]: (acc[f.rating] ?? 0) + 1 }), {});
@@ -144,11 +144,16 @@ function Overview({ data }: { data: Data }) {
         {tiles.map(([l, v]) => <div key={l} className="card" style={{ padding: 20, gap: 4 }}><span className="small muted">{l}</span><span className="stat" style={{ fontSize: 34 }}>{v}</span></div>)}
       </div>
       <div className="card scroll-x" style={{ padding: 22, gap: 12 }}>
-        <h4 style={{ margin: 0 }}>Finished quizzes by area</h4>
+        <h4 style={{ margin: 0 }}>Legacy checklist results</h4>
         <table className="table admin-table">
           <thead><tr><th>Area</th><th>Gap</th><th>Partly</th><th>Covered</th></tr></thead>
           <tbody>{AREAS.map(a => <tr key={a.k}><td>{a.title}</td><td>{areas[a.k].gap}</td><td>{areas[a.k].partly}</td><td>{areas[a.k].covered}</td></tr>)}</tbody>
         </table>
+      </div>
+      <div className="card scroll-x" style={{ padding: 22, gap: 12 }}>
+        <h4 style={{ margin: 0 }}>New reflection: possible patterns</h4>
+        <p style={{ margin: 0 }}>These count patterns surfaced, not admissions ratings. Older checklist results remain separate.</p>
+        <table className="table admin-table"><thead><tr><th>Pattern</th><th>Surfaced</th></tr></thead><tbody>{[...PATTERN_AREAS,...PATHWAY_AREAS].map(a => <tr key={a.k}><td>{a.title}</td><td>{finished.filter(s => isPatternAnswers(s.answers) && assessmentComplete(s.answers) && findInsights(s.answers).some(i => i.id === a.k)).length}</td></tr>)}</tbody></table>
       </div>
       <div className="card" style={{ padding: 22, gap: 8 }}>
         <h4 style={{ margin: 0 }}>Feedback ratings</h4>
@@ -208,7 +213,7 @@ function Sessions({ rows }: { rows: SessionRow[] }) {
           const sum = summarize(s.answers);
           return (
             <tr key={s.id}><td>{when(s.createdAt)}</td><td>{s.name || '—'}</td><td>{sum.grade ?? '—'}</td>
-              <td>{s.completedAt ? 'Finished' : `Question ${Math.min(s.pos + 1, QUESTION_COUNT)} of ${QUESTION_COUNT}`}</td>
+              <td>{s.completedAt ? 'Finished' : `Question ${Math.min(s.pos + 1, assessmentQuestions(s.answers).length)} of ${assessmentQuestions(s.answers).length}`}</td>
               <td>{s.completedAt ? `${sum.gapCount} / ${sum.partlyCount} / ${sum.coveredCount}` : '—'}</td></tr>
           );
         })}</tbody>
