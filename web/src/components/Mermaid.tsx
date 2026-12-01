@@ -35,6 +35,8 @@ function loadMermaid() {
         .node.neutral .nodeLabel { color: ${v('--color-neutral-800')}; }
         .node.accent2 rect { fill: ${v('--color-accent-2-100')}; stroke: ${v('--color-accent-2-500')}; }
         .node.accent2 .nodeLabel { color: ${v('--color-accent-2-800')}; }
+        .node.muted rect { fill: ${v('--color-surface')}; stroke: ${v('--color-neutral-200')}; }
+        .node.muted .nodeLabel { color: ${v('--color-neutral-600')}; }
         .node rect { rx: 12px; ry: 12px; }
         .flowchart-link { stroke-width: 1.5px; }
         .cluster rect { rx: 14px; ry: 14px; stroke-dasharray: 4 3; }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { PATHWAY_AREAS as PATTERN_AREAS, COLLEGE_SOURCES, STUDENT_RESEARCH, PATHWAY_EXAMPLES as EXAMPLE_PROFILES, findInsights, fullPlanCode, insightPathCode, questionsFor, pathwayFor, isPathwayComplete, NAME_MAX, QUESTION_COUNT, TEXT_MAX, RATINGS, type Answers, type Insight, type Question } from '@mbq/shared';
+import { PATHWAY_AREAS as PATTERN_AREAS, COLLEGE_SOURCES, STUDENT_RESEARCH, PATHWAY_EXAMPLES as EXAMPLE_PROFILES, findInsights, fullPlanCode, insightPathCode, choicesMap, choicesMapCode, goalWhatIfCode, questionsFor, pathwayFor, isPathwayComplete, NAME_MAX, QUESTION_COUNT, TEXT_MAX, RATINGS, type Answers, type Insight, type Question } from '@mbq/shared';
 import { useQuiz } from '../lib/quizState';
 import { clientId } from '../lib/storage';
 import { SHOW_MENTORS } from '../lib/features';
@@ -164,18 +164,39 @@ function useNarrow(query = '(max-width: 600px)') {
   return narrow;
 }
 
-type Tab = 'gaps' | 'plan' | 'map';
+type Tab = 'gaps' | 'plan' | 'map' | 'choices';
 const TABS: { id: Tab; label: (n: number) => string }[] = [
   { id: 'gaps', label: n => `Your gaps (${n})` },
   { id: 'plan', label: () => 'How to close them' },
   { id: 'map', label: () => 'Full plan' },
+  { id: 'choices', label: () => 'Choices & what if' },
 ];
 const num = (i: number) => String(i + 1).padStart(2, '0');
 
 /** Results split into what the gaps are and how to close them. Follows the WAI-ARIA tabs pattern (arrow keys move between tabs). */
-function GapTabs({ insights, middleSchool, narrow }: { insights: Insight[]; middleSchool: boolean; narrow: boolean }) {
+/** Every answer, which ones point to a gap, and what would change if an answer or the goal were different. */
+function ChoicesWhatIf({ answers, narrow, show = true }: { answers: Answers; narrow: boolean; show?: boolean }) {
+  const map = choicesMap(answers);
+  if (!map) return null;
+  return <>
+    <p className="lead" style={{ margin: 0 }}>All your answers in one place. {narrow ? 'Answers marked ● are' : 'The darker boxes are'} behind a gap. “What if” shows what one different answer would change. It’s a way to think things through, not a score.</p>
+    <article className="insight-card">
+      <div className="row gap-10"><span className="tag tag-accent-2">Your choices</span><span className="insight-index ml-auto">{map.gaps.length ? `${map.gaps.length} possible ${map.gaps.length === 1 ? 'gap' : 'gaps'}` : 'No clear gap'}</span></div>
+      <h2>What you told us, and what if</h2>
+      {show && <Mermaid code={choicesMapCode(map, { compact: narrow })} minHeight={narrow ? 700 : 600} />}
+    </article>
+    <article className="insight-card">
+      <div className="row gap-10"><span className="tag tag-accent">What if</span></div>
+      <h2>What if your goal changed?</h2>
+      <p>Your other answers stay the same. Each goal brings up different things to work on.</p>
+      {show && <Mermaid code={goalWhatIfCode(map, { compact: narrow })} minHeight={300} />}
+    </article>
+  </>;
+}
+
+function GapTabs({ answers, insights, middleSchool, narrow }: { answers: Answers; insights: Insight[]; middleSchool: boolean; narrow: boolean }) {
   const [tab, setTab] = useState<Tab>('gaps');
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ gaps: null, plan: null, map: null });
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ gaps: null, plan: null, map: null, choices: null });
   const select = (t: Tab, focus = false) => { setTab(t); if (focus) tabRefs.current[t]?.focus(); };
   const onKey = (e: KeyboardEvent) => {
     const i = TABS.findIndex(t => t.id === tab);
@@ -233,6 +254,10 @@ function GapTabs({ insights, middleSchool, narrow }: { insights: Insight[]; midd
         <button className="btn btn-secondary btn-md self-start" onClick={() => select('plan')}>See each step in detail</button>
       </article>
     </div>
+
+    <div role="tabpanel" id="panel-choices" aria-labelledby="tab-choices" hidden={tab !== 'choices'} className="stack gap-22">
+      <ChoicesWhatIf answers={answers} narrow={narrow} show={tab === 'choices'} />
+    </div>
   </div>;
 }
 
@@ -256,7 +281,7 @@ function Results({ name, answers, onFeedback, onEdit, onRestart, preview = false
     </section>
     <div className="results-layout">
       <div className="stack gap-22">
-        {insights.length > 0 && <GapTabs insights={insights} middleSchool={middleSchool} narrow={narrow} />}
+        {insights.length > 0 ? <GapTabs answers={answers} insights={insights} middleSchool={middleSchool} narrow={narrow} /> : complete && <div className="stack gap-22"><ChoicesWhatIf answers={answers} narrow={narrow} /></div>}
         {!insights.length && complete && <article className="insight-card"><span className="eyebrow">Keep exploring</span><h2>A useful question to take with you</h2><p>Which recent experience changed what you did next? Try talking it through with someone who knows you. You don’t need to invent a problem or add an activity.</p></article>}
         {preview ? <div className="row gap-10"><Link className="btn btn-primary btn-lg" to="/gapfinder">Try it with my own answers</Link><Link className="btn btn-ghost" to="/">Back to home</Link></div> : <>
           <section className="band" style={{ background: 'var(--color-accent-100)' }}><div className="stack gap-8" style={{ flex: 1 }}><h3 style={{ margin: 0 }}>Does this sound like you?</h3><p style={{ margin: 0 }}>Tell us if a connection helped or missed the mark.</p></div><button className="btn btn-primary" onClick={onFeedback}>Give feedback</button></section>
