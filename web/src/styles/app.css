@@ -274,3 +274,18 @@ details summary:hover { text-decoration: underline; }
 .dm-review-link span { color: var(--color-neutral-800); }
 @media(max-width:850px) { .sr-hero { grid-template-columns: minmax(0,1fr); gap: 26px; } .sr-connection { grid-template-columns: minmax(0,1fr); } }
 @media(max-width:600px) { .sr-prompts,.sr-walkthrough,.sr-scope { grid-template-columns: minmax(0,1fr); gap: 22px; } .school-review { padding-top: 12px; } .sr-hero .btn { width: 100%; text-align: center; } }
+
+/* Results tabs: "Your gaps" / "How to close them". */
+.result-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-divider); overflow-x: auto; }
+.result-tab { font: inherit; font-size: 16px; font-weight: 600; padding: 12px 18px; margin-bottom: -1px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--color-neutral-700); cursor: pointer; white-space: nowrap; }
+[role="tabpanel"][hidden] { display: none; } /* .stack sets display: flex, which would override [hidden] */
+.result-tab:hover { color: var(--color-text); }
+.result-tab[aria-selected="true"] { color: var(--color-text); border-bottom-color: var(--color-accent); }
+.result-tab:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; border-radius: 8px 8px 0 0; }
+@media (max-width: 520px) { .result-tab { flex: 1; padding: 12px 8px; font-size: 15px; } }
+
+/* Mermaid diagrams scale down to fit the card on small screens. */
+.mermaid-diagram { display: grid; place-items: center; }
+.mermaid-diagram svg { max-width: 100%; height: auto; }
+/* Mermaid measures labels with its own text styles; keep page rules (like .insight-card p) from changing them afterwards, or text gets clipped. */
+.mermaid-diagram svg p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }

@@ -1,11 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { PATHWAY_AREAS as PATTERN_AREAS, COLLEGE_SOURCES, STUDENT_RESEARCH, PATHWAY_EXAMPLES as EXAMPLE_PROFILES, findInsights, questionsFor, pathwayFor, isPathwayComplete, NAME_MAX, QUESTION_COUNT, TEXT_MAX, RATINGS, type Answers, type Question } from '@mbq/shared';
+import { PATHWAY_AREAS as PATTERN_AREAS, COLLEGE_SOURCES, STUDENT_RESEARCH, PATHWAY_EXAMPLES as EXAMPLE_PROFILES, findInsights, fullPlanCode, insightPathCode, questionsFor, pathwayFor, isPathwayComplete, NAME_MAX, QUESTION_COUNT, TEXT_MAX, RATINGS, type Answers, type Insight, type Question } from '@mbq/shared';
 import { useQuiz } from '../lib/quizState';
 import { clientId } from '../lib/storage';
 import { SHOW_MENTORS } from '../lib/features';
 import { api } from '../lib/api';
 import { Icon } from '../components/Icon';
+import { Mermaid } from '../components/Mermaid';
 import { DiagnosticMock } from './DiagnosticMock';
 
 type Quiz = ReturnType<typeof useQuiz>;
@@ -151,9 +152,94 @@ function ResultsPreview() {
   </main>;
 }
 
+/** True on phone-width screens; follows the window as it resizes. */
+function useNarrow(query = '(max-width: 600px)') {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return narrow;
+}
+
+type Tab = 'gaps' | 'plan' | 'map';
+const TABS: { id: Tab; label: (n: number) => string }[] = [
+  { id: 'gaps', label: n => `Your gaps (${n})` },
+  { id: 'plan', label: () => 'How to close them' },
+  { id: 'map', label: () => 'Full plan' },
+];
+const num = (i: number) => String(i + 1).padStart(2, '0');
+
+/** Results split into what the gaps are and how to close them. Follows the WAI-ARIA tabs pattern (arrow keys move between tabs). */
+function GapTabs({ insights, middleSchool, narrow }: { insights: Insight[]; middleSchool: boolean; narrow: boolean }) {
+  const [tab, setTab] = useState<Tab>('gaps');
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ gaps: null, plan: null, map: null });
+  const select = (t: Tab, focus = false) => { setTab(t); if (focus) tabRefs.current[t]?.focus(); };
+  const onKey = (e: KeyboardEvent) => {
+    const i = TABS.findIndex(t => t.id === tab);
+    const next = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    select(TABS[next].id, true);
+  };
+  // "How to close this gap" opens the plan tab at that gap. It scrolls once the diagrams above it have drawn,
+  // so they don't push it down afterwards (or after a short wait, if a diagram never draws).
+  const [target, setTarget] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState(0);
+  const before = target ? insights.findIndex(i => i.id === target) : -1;
+  useEffect(() => { if (tab !== 'plan') setDrawn(0); }, [tab]);
+  useEffect(() => {
+    if (tab !== 'plan' || !target) return;
+    const go = () => { document.getElementById('close-' + target)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTarget(null); };
+    if (drawn > before) { go(); return; }
+    const wait = setTimeout(go, 1500);
+    return () => clearTimeout(wait);
+  }, [tab, target, drawn, before]);
+
+  return <div className="stack gap-22">
+    <div className="result-tabs" role="tablist" aria-label="Your results" onKeyDown={onKey}>
+      {TABS.map(t => <button key={t.id} ref={el => { tabRefs.current[t.id] = el; }} role="tab" id={'tab-' + t.id} aria-controls={'panel-' + t.id} aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} className="result-tab" onClick={() => select(t.id)}>{t.label(insights.length)}</button>)}
+    </div>
+
+    <div role="tabpanel" id="panel-gaps" aria-labelledby="tab-gaps" hidden={tab !== 'gaps'} className="stack gap-22">
+      {insights.map((insight, index) => <article key={insight.id} className="insight-card">
+        <div className="row gap-10"><span className="tag tag-accent-2">Possible gap for your goal</span><span className="insight-index ml-auto">{num(index)}</span></div>
+        <h2>{insight.title}</h2>
+        <p className="insight-observation">{insight.observation}</p>
+        <div className="insight-why"><span className="eyebrow">The connection</span><p>{insight.why}</p></div>
+        <details className="evidence"><summary>See the {insight.evidence.length} answers behind this</summary><div className="stack gap-14">{insight.evidence.map(e => <div key={e.question}><p className="evidence-question">{e.question}</p><p className="evidence-answer">{e.answer}</p></div>)}</div></details>
+        <button className="btn btn-secondary btn-md self-start" onClick={() => { setTarget(insight.id); select('plan'); }}>How to close this gap</button>
+      </article>)}
+    </div>
+
+    <div role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="stack gap-22">
+      <p className="lead" style={{ margin: 0 }}>{insights.length === 1 ? 'One thing to try. ' : `${insights.length} things to try. Start with whichever fits your week. `}{middleSchool ? 'Small experiments count.' : 'You don’t need to do them all at once.'}</p>
+      {insights.map((insight, index) => <article key={insight.id} id={'close-' + insight.id} className="insight-card" style={{ scrollMarginTop: 16 }}>
+        <div className="row gap-10"><span className="tag tag-accent">How to close this gap</span><span className="insight-index ml-auto">{num(index)}</span></div>
+        <h2>{insight.title}</h2>
+        {tab === 'plan' && <Mermaid code={insightPathCode(insight, { compact: narrow })} minHeight={narrow ? 300 : 120} onDone={() => setDrawn(n => n + 1)} />}
+        <div className="insight-step"><span className="eyebrow">{middleSchool ? 'One small thing to try' : 'Try this next'}</span><p>{insight.step}</p></div>
+        <details className="prompt-source"><summary>Research behind this suggestion</summary><p>{insight.sourceContext}</p><a href={COLLEGE_SOURCES[insight.source].url} target="_blank" rel="noopener noreferrer">Read the research source</a></details>
+      </article>)}
+    </div>
+
+    <div role="tabpanel" id="panel-map" aria-labelledby="tab-map" hidden={tab !== 'map'} className="stack gap-22">
+      <p className="lead" style={{ margin: 0 }}>The whole plan on one page: one gap at a time, then look back. {middleSchool ? 'Go at your own pace.' : 'Move on when a step feels done, not on a deadline.'}</p>
+      <article className="insight-card">
+        <div className="row gap-10"><span className="tag tag-accent">Your full plan</span><span className="insight-index ml-auto">{insights.length} {insights.length === 1 ? 'step' : 'steps'}</span></div>
+        {tab === 'map' && <Mermaid code={fullPlanCode(insights, { compact: narrow, middleSchool })} minHeight={220 + insights.length * (narrow ? 230 : 120)} />}
+        <button className="btn btn-secondary btn-md self-start" onClick={() => select('plan')}>See each step in detail</button>
+      </article>
+    </div>
+  </div>;
+}
+
 function Results({ name, answers, onFeedback, onEdit, onRestart, preview = false }: { name: string; answers: Answers; onFeedback: () => void; onEdit: () => void; onRestart: () => void; preview?: boolean }) {
   const complete = isPathwayComplete(answers);
   const insights = complete ? findInsights(answers) : [];
+  const narrow = useNarrow();
   const middleSchool = Number(answers.grade) < 9;
   const prefix = middleSchool ? 'm' : 'h';
   const goal = questionsFor(answers).find(q => q.id === `${prefix}_goal`)?.options.find(o => o.id === answers[`${prefix}_goal`])?.label;
@@ -170,15 +256,7 @@ function Results({ name, answers, onFeedback, onEdit, onRestart, preview = false
     </section>
     <div className="results-layout">
       <div className="stack gap-22">
-        {insights.map((insight, index) => <article key={insight.id} className="insight-card">
-          <div className="row gap-10"><span className="tag tag-accent-2">Possible gap for your goal</span><span className="insight-index ml-auto">{String(index + 1).padStart(2, '0')}</span></div>
-          <h2>{insight.title}</h2>
-          <p className="insight-observation">{insight.observation}</p>
-          <div className="insight-why"><span className="eyebrow">The connection</span><p>{insight.why}</p></div>
-          <details className="evidence"><summary>See the {insight.evidence.length} answers behind this</summary><div className="stack gap-14">{insight.evidence.map(e => <div key={e.question}><p className="evidence-question">{e.question}</p><p className="evidence-answer">{e.answer}</p></div>)}</div></details>
-          <div className="insight-step"><span className="eyebrow">{middleSchool ? 'One small thing to try' : 'Try this next'}</span><p>{insight.step}</p></div>
-          <details className="prompt-source"><summary>Research behind this suggestion</summary><p>{insight.sourceContext}</p><a href={COLLEGE_SOURCES[insight.source].url} target="_blank" rel="noopener noreferrer">Read the research source</a></details>
-        </article>)}
+        {insights.length > 0 && <GapTabs insights={insights} middleSchool={middleSchool} narrow={narrow} />}
         {!insights.length && complete && <article className="insight-card"><span className="eyebrow">Keep exploring</span><h2>A useful question to take with you</h2><p>Which recent experience changed what you did next? Try talking it through with someone who knows you. You don’t need to invent a problem or add an activity.</p></article>}
         {preview ? <div className="row gap-10"><Link className="btn btn-primary btn-lg" to="/gapfinder">Try it with my own answers</Link><Link className="btn btn-ghost" to="/">Back to home</Link></div> : <>
           <section className="band" style={{ background: 'var(--color-accent-100)' }}><div className="stack gap-8" style={{ flex: 1 }}><h3 style={{ margin: 0 }}>Does this sound like you?</h3><p style={{ margin: 0 }}>Tell us if a connection helped or missed the mark.</p></div><button className="btn btn-primary" onClick={onFeedback}>Give feedback</button></section>
