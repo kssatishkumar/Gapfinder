@@ -289,3 +289,59 @@ details summary:hover { text-decoration: underline; }
 .mermaid-diagram svg { max-width: 100%; height: auto; }
 /* Mermaid measures labels with its own text styles; keep page rules (like .insight-card p) from changing them afterwards, or text gets clipped. */
 .mermaid-diagram svg p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
+
+/* "How plans change" explainer (/how-plans-change). The four kinds share colours with the Mermaid classes keep/help/change/fresh. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.story { max-width: 920px; }
+.story-hero { padding-top: 24px; }
+.story-hero .lead { max-width: 680px; font-size: 20px; line-height: 1.6; }
+.story-prose { max-width: 680px; }
+.story-prose h2, .story-cta h2 { margin: 0; font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; }
+.story-prose p, .story-cta p { margin: 0; font-size: 18px; line-height: 1.7; }
+.story-h2 { margin: 0; font-size: clamp(30px, 4vw, 44px); line-height: 1.1; text-wrap: balance; }
+.story-sub { margin: 0; font-size: 17px; line-height: 1.6; max-width: 640px; }
+.kind-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 22px; }
+.kind-legend li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.5; color: var(--color-neutral-800); }
+.kind-legend strong { display: block; font-size: 15px; color: var(--color-text); }
+.kind-swatch { flex: none; display: inline-block; width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid; margin-top: 3px; }
+.kind-keep { --k-bg: var(--color-neutral-100); --k-line: var(--color-neutral-400); --k-ink: var(--color-neutral-800); }
+.kind-help { --k-bg: var(--color-accent-2-100); --k-line: var(--color-accent-2-500); --k-ink: var(--color-accent-2-800); }
+.kind-change { --k-bg: var(--color-accent-100); --k-line: var(--color-accent-500); --k-ink: var(--color-accent-800); }
+.kind-new { --k-bg: var(--color-accent-2-700); --k-line: var(--color-accent-2-700); --k-ink: var(--color-bg); }
+.kind-swatch, .kind-tag { background: var(--k-bg); border-color: var(--k-line); color: var(--k-ink); }
+.kind-tag { align-self: flex-start; font-size: 12px; font-weight: 600; padding: 3px 10px; }
+.story-tabs { display: flex; gap: 10px; flex-wrap: wrap; }
+.story-tab { font: inherit; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 20px; border-radius: 18px; border: 1px solid var(--color-divider); background: var(--color-bg); color: var(--color-text); cursor: pointer; text-align: left; min-width: 120px; }
+.story-tab strong { font-size: 17px; }
+.story-tab span { font-size: 13px; color: var(--color-neutral-700); }
+.story-tab:hover { border-color: var(--color-accent); }
+.story-tab[aria-selected="true"] { background: var(--color-text); border-color: var(--color-text); color: var(--color-bg); }
+.story-tab[aria-selected="true"] span { color: var(--color-neutral-300); }
+.story-tab:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.story-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.story-item { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--color-divider); background: var(--color-neutral-100); }
+.story-item[class*="kind-"] { border-color: var(--k-line); background: color-mix(in srgb, var(--k-bg) 55%, var(--color-bg)); }
+.story-item.kind-new { background: var(--color-accent-2-100); }
+.story-item-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-neutral-700); }
+.story-item-answer { font-size: 15px; line-height: 1.5; }
+.story-item-answer s { color: var(--color-neutral-600); }
+.story-item-gap { font-size: 13px; line-height: 1.45; color: var(--color-neutral-700); border-top: 1px dashed var(--color-divider); padding-top: 6px; }
+.guess-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.guess-option { font: inherit; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--color-divider); background: var(--color-neutral-100); color: var(--color-text); cursor: pointer; }
+.guess-option strong { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-accent-700); }
+.guess-option span { font-size: 14px; line-height: 1.45; }
+.guess-option:hover { border-color: var(--color-accent); background: var(--color-accent-100); }
+.guess-option:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.insight-card p.guess-result { font-size: 18px; }
+.story-kinds { display: flex; flex-direction: column; gap: 36px; }
+.story-kind h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: clamp(22px, 2.6vw, 28px); }
+.story-kind h3 .kind-swatch { width: 18px; height: 18px; margin: 0; }
+.story-kind > p { margin: 0; font-size: 16px; line-height: 1.6; max-width: 640px; }
+.story-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.story-stats > div { padding: 16px 18px; border-radius: 18px; background: var(--color-surface); }
+.story-stats span { font-family: var(--font-heading); font-size: 40px; line-height: 1; color: var(--color-accent-2-800); }
+.story-stats small { font-family: var(--font-body); font-size: 16px; color: var(--color-neutral-700); }
+.insight-card .story-stats p { font-size: 14px; margin-top: 6px; color: var(--color-neutral-800); }
+.story-cta { padding: 34px; border-radius: 30px; background: var(--color-accent-2-100); }
+.story-limits { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 16px; line-height: 1.6; }
+@media (max-width: 600px) { .story-stats { grid-template-columns: minmax(0, 1fr); } .story-tab { min-width: 0; flex: 1; padding: 10px 14px; } .story-cta { padding: 24px; } }

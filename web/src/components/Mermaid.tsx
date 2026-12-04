@@ -37,6 +37,14 @@ function loadMermaid() {
         .node.accent2 .nodeLabel { color: ${v('--color-accent-2-800')}; }
         .node.muted rect { fill: ${v('--color-surface')}; stroke: ${v('--color-neutral-200')}; }
         .node.muted .nodeLabel { color: ${v('--color-neutral-600')}; }
+        .node.keep rect { fill: ${v('--color-neutral-100')}; stroke: ${v('--color-neutral-400')}; }
+        .node.keep .nodeLabel { color: ${v('--color-neutral-800')}; }
+        .node.help rect { fill: ${v('--color-accent-2-100')}; stroke: ${v('--color-accent-2-500')}; }
+        .node.help .nodeLabel { color: ${v('--color-accent-2-800')}; }
+        .node.change rect { fill: ${v('--color-accent-100')}; stroke: ${v('--color-accent-500')}; }
+        .node.change .nodeLabel { color: ${v('--color-accent-800')}; }
+        .node.fresh rect { fill: ${v('--color-accent-2-700')}; stroke: ${v('--color-accent-2-700')}; }
+        .node.fresh .nodeLabel { color: ${v('--color-bg')}; }
         .node rect { rx: 12px; ry: 12px; }
         .flowchart-link { stroke-width: 1.5px; }
         .cluster rect { rx: 14px; ry: 14px; stroke-dasharray: 4 3; }

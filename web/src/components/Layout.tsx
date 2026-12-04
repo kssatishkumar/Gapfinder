@@ -14,6 +14,7 @@ export function Layout() {
           <Link to="/" className="nav-brand brand"><span className="brand-dot" /><span>My Big Quest</span></Link>
           <NavLink to="/gapfinder">GapFinder</NavLink>
           {SHOW_MENTORS && <NavLink to="/mentors">Mentors</NavLink>}
+          <NavLink to="/how-plans-change">How plans change</NavLink>
           <NavLink to="/tips">Tips</NavLink>
         </nav>
       </header>

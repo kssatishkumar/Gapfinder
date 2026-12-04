@@ -11,6 +11,7 @@ import { Tips } from './pages/Tips';
 import { Admin } from './pages/Admin';
 import { NotFound } from './pages/NotFound';
 import { SchoolReview } from './pages/SchoolReview';
+import { Story } from './pages/Story';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -23,6 +24,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="tips/:tipId?" element={<Tips />} />
           <Route path="admin" element={<Admin />} />
           <Route path="school-review" element={<SchoolReview />} />
+          <Route path="how-plans-change" element={<Story />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

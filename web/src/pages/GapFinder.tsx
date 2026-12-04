@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { PATHWAY_AREAS as PATTERN_AREAS, COLLEGE_SOURCES, STUDENT_RESEARCH, PATHWAY_EXAMPLES as EXAMPLE_PROFILES, findInsights, fullPlanCode, insightPathCode, choicesMap, choicesMapCode, goalWhatIfCode, questionsFor, pathwayFor, isPathwayComplete, NAME_MAX, QUESTION_COUNT, TEXT_MAX, RATINGS, type Answers, type Insight, type Question } from '@mbq/shared';
+import { PATHWAY_AREAS as PATTERN_AREAS, COLLEGE_SOURCES, STUDENT_RESEARCH, PATHWAY_EXAMPLES as EXAMPLE_PROFILES, findInsights, fullPlanCode, insightPathCode, choicesMap, choicesMapCode, goalWhatIfCode, planStory, questionsFor, pathwayFor, isPathwayComplete, NAME_MAX, QUESTION_COUNT, TEXT_MAX, RATINGS, type Answers, type Insight, type Question } from '@mbq/shared';
 import { useQuiz } from '../lib/quizState';
 import { clientId } from '../lib/storage';
 import { SHOW_MENTORS } from '../lib/features';
@@ -8,6 +8,8 @@ import { api } from '../lib/api';
 import { Icon } from '../components/Icon';
 import { Mermaid } from '../components/Mermaid';
 import { DiagnosticMock } from './DiagnosticMock';
+import { useNarrow } from '../lib/useNarrow';
+import { BeforeAfterCard, KindSections, Scenarios } from '../components/PlanStory';
 
 type Quiz = ReturnType<typeof useQuiz>;
 
@@ -152,23 +154,12 @@ function ResultsPreview() {
   </main>;
 }
 
-/** True on phone-width screens; follows the window as it resizes. */
-function useNarrow(query = '(max-width: 600px)') {
-  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setNarrow(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, [query]);
-  return narrow;
-}
-
-type Tab = 'gaps' | 'plan' | 'map' | 'choices';
+type Tab = 'gaps' | 'plan' | 'map' | 'change' | 'choices';
 const TABS: { id: Tab; label: (n: number) => string }[] = [
   { id: 'gaps', label: n => `Your gaps (${n})` },
   { id: 'plan', label: () => 'How to close them' },
   { id: 'map', label: () => 'Full plan' },
+  { id: 'change', label: () => 'Before & after' },
   { id: 'choices', label: () => 'Choices & what if' },
 ];
 const num = (i: number) => String(i + 1).padStart(2, '0');
@@ -194,9 +185,21 @@ function ChoicesWhatIf({ answers, narrow, show = true }: { answers: Answers; nar
   </>;
 }
 
+/** Your plan before and after the suggested steps, the parts that stay, get help, change or are new, and scenarios. */
+function BeforeAfter({ answers, narrow, show }: { answers: Answers; narrow: boolean; show: boolean }) {
+  const story = planStory(answers);
+  if (!story) return null;
+  return <>
+    <p className="lead" style={{ margin: 0 }}>What your plan could look like if the steps work. Most of it stays as it is. <Link to="/how-plans-change">See how plans change for other students</Link>.</p>
+    <BeforeAfterCard story={story} narrow={narrow} show={show} />
+    <KindSections story={story} />
+    <Scenarios story={story} narrow={narrow} id="your-scenario" show={show} />
+  </>;
+}
+
 function GapTabs({ answers, insights, middleSchool, narrow }: { answers: Answers; insights: Insight[]; middleSchool: boolean; narrow: boolean }) {
   const [tab, setTab] = useState<Tab>('gaps');
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ gaps: null, plan: null, map: null, choices: null });
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ gaps: null, plan: null, map: null, change: null, choices: null });
   const select = (t: Tab, focus = false) => { setTab(t); if (focus) tabRefs.current[t]?.focus(); };
   const onKey = (e: KeyboardEvent) => {
     const i = TABS.findIndex(t => t.id === tab);
@@ -253,6 +256,10 @@ function GapTabs({ answers, insights, middleSchool, narrow }: { answers: Answers
         {tab === 'map' && <Mermaid code={fullPlanCode(insights, { compact: narrow, middleSchool })} minHeight={220 + insights.length * (narrow ? 230 : 120)} />}
         <button className="btn btn-secondary btn-md self-start" onClick={() => select('plan')}>See each step in detail</button>
       </article>
+    </div>
+
+    <div role="tabpanel" id="panel-change" aria-labelledby="tab-change" hidden={tab !== 'change'} className="stack gap-36">
+      <BeforeAfter answers={answers} narrow={narrow} show={tab === 'change'} />
     </div>
 
     <div role="tabpanel" id="panel-choices" aria-labelledby="tab-choices" hidden={tab !== 'choices'} className="stack gap-22">
