@@ -1,0 +1,31 @@
+/* Post-quiz feedback form (components/FeedbackForm.tsx). Kept compact: one short row per question. */
+.fb-scrim { position: fixed; inset: 0; background: rgba(20, 22, 30, .3); z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.fb-card { position: relative; background: #fff; width: min(560px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; border-radius: 16px; padding: 18px 20px 16px; box-shadow: 0 20px 44px -18px rgba(0, 0, 0, .45); }
+.fb-card h2 { margin: 0 32px 2px 0; font-size: 20px; }
+.fb-card h2:focus { outline: none; }
+.fb-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: #f1f0f6; font-size: 20px; cursor: pointer; }
+.fb-hint { color: #5d6470; font-size: 12.5px; margin: 2px 0 6px; }
+.fb-q { border: 0; padding: 0; margin: 12px 0 0; }
+.fb-q legend { font-weight: 700; font-size: 14.5px; padding: 0; margin-bottom: 6px; }
+.fb-req { color: #c2533a; }
+.fb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fb-chip { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid #e2def3; border-radius: 999px; padding: 5px 11px; font-size: 13.5px; cursor: pointer; background: #fff; }
+.fb-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.fb-chip.on { border-color: #6b4ce6; background: #f3f0ff; color: #3d2a9c; font-weight: 600; }
+.fb-chip:focus-within { outline: 3px solid #f5a623; outline-offset: 1px; }
+.fb-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.fb-scale .fb-chip { flex-direction: column; gap: 0; border-radius: 10px; padding: 6px 2px; justify-content: center; text-align: center; }
+.fb-num { font-weight: 800; font-size: 17px; }
+.fb-cap { font-size: 11px; color: #5d6470; }
+.fb-card textarea { width: 100%; font: inherit; font-size: 14px; border: 1.5px solid #d9d5ea; border-radius: 10px; padding: 8px 10px; resize: vertical; }
+.fb-count { text-align: right; color: #5d6470; font-size: 11.5px; margin: 2px 0 0; }
+.fb-error { color: #c2533a; font-weight: 650; margin: 8px 0 0; }
+.fb-send { width: 100%; margin-top: 12px; }
+.fb-done p { margin: 6px 0; }
+.fb-done .gf-btn { margin-top: 10px; }
+.gf-feedback-invite { margin: 10px 0 0; font-size: 14px; color: #3d2a9c; }
+.gf-feedback-invite button { font: inherit; font-weight: 700; color: #6b4ce6; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+@media (max-width: 600px) {
+  .fb-scrim { align-items: flex-end; padding: 0; }
+  .fb-card { width: 100%; max-height: 85vh; border-radius: 16px 16px 0 0; }
+}
