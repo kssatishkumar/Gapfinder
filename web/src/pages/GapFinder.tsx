@@ -23,6 +23,7 @@ export function GapFinder() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState(false);
+  const [feedbackAsked, setFeedbackAsked] = useState(false);
 
   // Keep a copy on this device right away...
   useEffect(() => { save({ ...ids, name, answers, step, showResults }); }, [ids, name, answers, step, showResults]);
@@ -46,6 +47,12 @@ export function GapFinder() {
   const closeDrawer = useCallback(() => setOpenArea(null), []);
   const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
   const finishQuiz = () => {
+    // Ask for feedback once, the first time the whole quiz is finished (not after a single-area retake),
+    // a moment after the results appear so the student sees them first.
+    if (retakeArea === null && !feedbackAsked && !feedbackSent) {
+      setFeedbackAsked(true);
+      setTimeout(() => setFeedbackOpen(true), 1500);
+    }
     setRetakeArea(null);
     setShowResults(true);
     window.scrollTo(0, 0);
@@ -55,7 +62,7 @@ export function GapFinder() {
     setAsking(null);
     const s = startFresh();
     setIds({ sessionId: s.sessionId, clientId: s.clientId });
-    setName(''); setAnswers({}); setStep(0); setRetakeArea(null); setShowResults(false); setSaveStatus('idle'); setFeedbackOpen(false); setFeedbackSent(false);
+    setName(''); setAnswers({}); setStep(0); setRetakeArea(null); setShowResults(false); setSaveStatus('idle'); setFeedbackOpen(false); setFeedbackSent(false); setFeedbackAsked(false);
     window.scrollTo(0, 0);
   };
   const retake = (areaId: string) => {
