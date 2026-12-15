@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../styles/admin.css';
-import { AREAS, BADGE, FLAT, answeredCount, evaluateArea, type Level, type SessionRow } from '@mbq/shared';
+import { AREAS, BADGE, FEEDBACK_QUESTIONS, FLAT, answeredCount, evaluateArea, type FeedbackRow, type Level, type SessionRow } from '@mbq/shared';
 import { api, ApiError } from '../lib/api';
 import { completeSignIn, currentToken, fetchAuthConfig, forgetToken, signIn, signOut, type AuthConfig } from '../lib/auth';
-import { answerLabel, sessionsCsv } from '../lib/adminCsv';
+import { answerLabel, feedbackCsv, feedbackLabel, sessionsCsv } from '../lib/adminCsv';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 
 const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 const LEVELS: Level[] = ['strong', 'partly', 'missing'];
+
+function downloadCsv(text: string, name: string) {
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 export function Admin() {
   const [cfg, setCfg] = useState<AuthConfig | null>(null);
@@ -52,12 +61,15 @@ function Dashboard({ cfg, user, onSignedOut }: { cfg: AuthConfig; user: { token:
   const [show, setShow] = useState<'all' | 'finished' | 'in-progress'>('all');
   const [open, setOpen] = useState<SessionRow | null>(null);
   const [deleting, setDeleting] = useState<SessionRow | null>(null);
+  const [feedback, setFeedback] = useState<FeedbackRow[]>([]);
+  const [deletingFeedback, setDeletingFeedback] = useState<FeedbackRow | null>(null);
 
   const load = useCallback(async () => {
     setError('');
     try {
-      const data = await api.admin.sessions(user.token);
+      const [data, fb] = await Promise.all([api.admin.sessions(user.token), api.admin.feedback(user.token)]);
       setRows(data.sort((a, b) => b.updatedAt - a.updatedAt));
+      setFeedback(fb.sort((a, b) => b.createdAt - a.createdAt));
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onSignedOut();
       setError('Could not load the results. Try again in a moment.');
@@ -79,13 +91,19 @@ function Dashboard({ cfg, user, onSignedOut }: { cfg: AuthConfig; user: { token:
     return { area, counts };
   }), [finished]);
 
-  const download = () => {
-    const blob = new Blob([sessionsCsv(visible)], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `gapfinder-students-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  const download = () => downloadCsv(sessionsCsv(visible), 'gapfinder-students');
+  const names = useMemo(() => new Map((rows ?? []).map(r => [r.id, r.name])), [rows]);
+  const feedbackOf = (id: string) => feedback.filter(f => f.feedback.sessionId === id);
+
+  const removeFeedback = async (f: FeedbackRow) => {
+    setDeletingFeedback(null);
+    try {
+      await api.admin.deleteFeedback(f.feedback.submissionId, user.token);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return onSignedOut();
+      if (!(e instanceof ApiError && e.status === 404)) return setError('Could not delete that feedback. Try again.');
+    }
+    setFeedback(prev => prev.filter(x => x.feedback.submissionId !== f.feedback.submissionId));
   };
 
   const remove = async (r: SessionRow) => {
@@ -93,6 +111,8 @@ function Dashboard({ cfg, user, onSignedOut }: { cfg: AuthConfig; user: { token:
     try {
       await api.admin.deleteSession(r.id, user.token);
       setRows(prev => (prev ?? []).filter(x => x.id !== r.id));
+      // Their feedback goes too, so "delete this student" removes everything about them.
+      for (const f of feedbackOf(r.id)) await removeFeedback(f);
       setOpen(null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onSignedOut();
@@ -190,14 +210,17 @@ function Dashboard({ cfg, user, onSignedOut }: { cfg: AuthConfig; user: { token:
           </section>
         </>
       )}
-      {open && <StudentPanel row={open} onClose={() => setOpen(null)} onDelete={() => setDeleting(open)} />}
-      {deleting && <ConfirmDialog title={`Delete ${deleting.name}’s quiz?`} message="Their name and all their answers are removed for good. This can’t be undone."
+      {rows && <FeedbackSection rows={feedback} names={names} onDelete={setDeletingFeedback} />}
+      {open && <StudentPanel row={open} feedback={feedbackOf(open.id)} onClose={() => setOpen(null)} onDelete={() => setDeleting(open)} />}
+      {deletingFeedback && <ConfirmDialog title="Delete this feedback?" message="It’s removed for good. This can’t be undone."
+        confirmLabel="Delete" danger onConfirm={() => removeFeedback(deletingFeedback)} onCancel={() => setDeletingFeedback(null)} />}
+      {deleting && <ConfirmDialog title={`Delete ${deleting.name}’s quiz?`} message="Their name, all their answers and any feedback they sent are removed for good. This can’t be undone."
         confirmLabel="Delete" danger onConfirm={() => remove(deleting)} onCancel={() => setDeleting(null)} />}
     </main>
   );
 }
 
-function StudentPanel({ row, onClose, onDelete }: { row: SessionRow; onClose: () => void; onDelete: () => void }) {
+function StudentPanel({ row, feedback, onClose, onDelete }: { row: SessionRow; feedback: FeedbackRow[]; onClose: () => void; onDelete: () => void }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const last = document.activeElement as HTMLElement | null;
@@ -232,9 +255,80 @@ function StudentPanel({ row, onClose, onDelete }: { row: SessionRow; onClose: ()
               </section>
             );
           })}
+          {feedback.map(f => (
+            <section key={f.feedback.submissionId} className="ad-area none">
+              <h3><span>Feedback · {when(f.createdAt)}</span>How GapFinder did for {row.name}</h3>
+              <FeedbackAnswers f={f} />
+            </section>
+          ))}
           <button type="button" className="ad-btn ad-danger ad-wide" onClick={onDelete}>Delete {row.name}’s quiz</button>
         </div>
       </aside>
     </>
+  );
+}
+
+/** Every answer in one feedback form, as the student saw the choices. */
+function FeedbackAnswers({ f }: { f: FeedbackRow }) {
+  return (
+    <ol>
+      {FEEDBACK_QUESTIONS.map(q => {
+        const v = feedbackLabel(q.id, f.feedback[q.id]);
+        return <li key={q.id}><span className="ad-q">{q.q}</span> {v ? (q.kind === 'scale' ? `${v} of 5` : v) : <em className="ad-muted">no answer</em>}</li>;
+      })}
+    </ol>
+  );
+}
+
+function FeedbackSection({ rows, names, onDelete }: { rows: FeedbackRow[]; names: Map<string, string>; onDelete: (f: FeedbackRow) => void }) {
+  const avg = rows.length ? rows.reduce((n, r) => n + r.feedback.helpfulness, 0) / rows.length : 0;
+  // How many forms picked each choice, for every multiple-choice question.
+  const tallies = useMemo(() => FEEDBACK_QUESTIONS.filter(q => q.kind !== 'text').map(q => {
+    const counts = new Map<string, number>();
+    rows.forEach(r => {
+      const v = r.feedback[q.id];
+      (Array.isArray(v) ? v : v === null ? [] : [String(v)]).forEach(c => counts.set(c, (counts.get(c) ?? 0) + 1));
+    });
+    return { q, counts: q.choices.filter(c => c[0] !== 'none').map(c => ({ label: q.kind === 'scale' ? c[0] : c[1], n: counts.get(c[0]) ?? 0 })) };
+  }), [rows]);
+
+  return (
+    <section className="ad-card">
+      <div className="ad-tools">
+        <h2>Feedback <span className="ad-muted">({rows.length}{rows.length ? `, helpfulness ${avg.toFixed(1)} of 5` : ''})</span></h2>
+        <button type="button" className="ad-btn ad-primary" disabled={!rows.length}
+          onClick={() => downloadCsv(feedbackCsv(rows, names), 'gapfinder-feedback')}>Download CSV</button>
+      </div>
+      {rows.length === 0 ? <p className="ad-muted">No feedback yet. Students are asked for it after their results.</p> : (
+        <>
+          <dl className="ad-tally">
+            {tallies.map(({ q, counts }) => (
+              <div key={q.id}>
+                <dt>{q.q}</dt>
+                <dd>{counts.map(c => <span key={c.label} className={c.n ? '' : 'zero'}>{c.label} <b>{c.n}</b></span>)}</dd>
+              </div>
+            ))}
+          </dl>
+          <ul className="ad-fb-list">
+            {rows.map(r => {
+              const f = r.feedback;
+              const who = f.sessionId ? names.get(f.sessionId) : undefined;
+              return (
+                <li key={f.submissionId}>
+                  <div className="ad-fb-head">
+                    <b>{who ?? (f.sessionId ? 'Deleted quiz' : 'Unknown student')}</b>
+                    <span className="ad-muted">{when(r.createdAt)} · helpful {f.helpfulness} of 5
+                      {f.resultsAccurate && ` · results felt right: ${feedbackLabel('resultsAccurate', f.resultsAccurate).toLowerCase()}`}
+                      {f.willTryStep && ` · will try a step: ${feedbackLabel('willTryStep', f.willTryStep).toLowerCase()}`}</span>
+                    <button type="button" className="ad-btn ad-small ad-danger" onClick={() => onDelete(r)}>Delete</button>
+                  </div>
+                  {f.improve && <blockquote>{f.improve}</blockquote>}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }

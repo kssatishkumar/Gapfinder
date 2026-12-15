@@ -1,4 +1,4 @@
-import { AREAS, FLAT, answeredCount, evaluateArea, type Answers, type Question, type SessionRow } from '@mbq/shared';
+import { AREAS, FEEDBACK_QUESTIONS, FLAT, answeredCount, evaluateArea, type Answers, type FeedbackQuestion, type FeedbackRow, type Question, type SessionRow } from '@mbq/shared';
 
 /* CSV of every saved quiz, built in the browser. Opens in Excel or Google Sheets. */
 
@@ -35,3 +35,26 @@ export function sessionsCsv(rows: SessionRow[]): string {
 }
 
 export { answerLabel };
+
+/** The label a feedback answer was shown with, e.g. 'most' → 'Most of them'. Lists are joined with "; ". */
+export function feedbackLabel(id: FeedbackQuestion['id'], v: unknown): string {
+  if (v === null || v === undefined || v === '') return '';
+  const q = FEEDBACK_QUESTIONS.find(x => x.id === id)!;
+  if (q.kind === 'text') return String(v);
+  if (q.kind === 'scale') return String(v);
+  const label = (c: string) => q.choices.find(x => x[0] === c)?.[1] || c;
+  return Array.isArray(v) ? (v.length ? v.map(label).join('; ') : 'None') : label(String(v));
+}
+
+/** CSV of feedback forms. names maps quiz session ids to first names (blank if the quiz was deleted). */
+export function feedbackCsv(rows: FeedbackRow[], names: Map<string, string>): string {
+  const header = ['Sent (UTC)', 'Student', ...FEEDBACK_QUESTIONS.map(q => q.q), ...AREAS.map(a => `Result: ${a.label}`), 'Quiz version'];
+  const lines = rows.map(({ createdAt, feedback: f }) => [
+    csvDate(createdAt),
+    f.sessionId ? names.get(f.sessionId) ?? '' : '',
+    ...FEEDBACK_QUESTIONS.map(q => feedbackLabel(q.id, f[q.id])),
+    ...AREAS.map(a => f.results[a.id] ?? ''),
+    f.quizVersion,
+  ]);
+  return '\ufeff' + [header, ...lines].map(l => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}

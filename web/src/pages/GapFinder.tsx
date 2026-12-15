@@ -8,6 +8,7 @@ import { loadSaved, save, startFresh } from '../lib/gapfinderStore';
 import { api } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FeedbackForm } from '../components/FeedbackForm';
+import { flushFeedbackOutbox } from '../lib/feedback';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -46,6 +47,8 @@ export function GapFinder() {
 
   const closeDrawer = useCallback(() => setOpenArea(null), []);
   const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
+  // Feedback that couldn't be sent earlier (offline, server trouble) goes out when the results are shown.
+  useEffect(() => { if (showResults) void flushFeedbackOutbox(); }, [showResults]);
   const finishQuiz = () => {
     // Ask for feedback once, the first time the whole quiz is finished (not after a single-area retake),
     // a moment after the results appear so the student sees them first.

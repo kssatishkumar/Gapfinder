@@ -3,14 +3,14 @@
 GapFinder is a quiz for the end of middle school. It shows where a student stands on what colleges look for, and their next steps.
 Built from the design prototypes in [`prototype/`](prototype/) (kept for reference only).
 
-It runs on AWS with **no servers and no Lambda functions**: CloudFront serves the site from S3, and API Gateway writes quiz answers straight into DynamoDB.
+It runs on AWS with **no servers and no Lambda functions**: CloudFront serves the site from S3, and API Gateway writes quiz answers and feedback straight into DynamoDB.
 
 ## What's in it
 
 | Folder | What it is |
 | --- | --- |
 | `web/` | React + TypeScript app (Vite): the home page at `/`, the quiz at `/gapfinder`, and the signed-in `/admin` page. Saving is in `web/src/lib/gapfinderStore.ts`, the PDF in `gapfinderPdf.ts`, the admin CSV in `adminCsv.ts`. The site-wide design is in `web/src/styles/site.css` |
-| `shared/` | The quiz itself: questions, notes and resource links (`gapfinderData.ts`), scoring (`gapfinderScore.ts`), and the JSON schema every save is checked against (`schemas.ts`) |
+| `shared/` | The quiz itself: questions, notes and resource links (`gapfinderData.ts`), scoring (`gapfinderScore.ts`), the JSON schema every save is checked against (`schemas.ts`), and the feedback form's questions and schema (`feedback.ts`) |
 | `infra/` | AWS CDK stack: S3, CloudFront, API Gateway, DynamoDB and Cognito. `lib/templates.ts` holds the API Gateway → DynamoDB mappings |
 | `mock-api/` | A local stand-in for the AWS API, for development only. Never deployed |
 | `scripts/deploy.mjs` | The deploy script |
@@ -27,7 +27,9 @@ Students don't sign up. Before the quiz they type their **first name only**. Eac
 
 One DynamoDB table holds one item per quiz: the first name, the answers, how far the student got, and when they started, last saved and finished.
 
-The **admin page** (`/admin`) lists every student, with a dot for each of the 8 areas (strong, partly there, missing, or not answered yet). It also shows totals by area and each student's answers. **Download CSV** exports the students shown, with each area's result and every answer. Names that look like spreadsheet formulas are defused. Admins can **delete** a student's quiz, for example when a family asks.
+After their results, students are asked for **feedback**: 8 short questions, only the first required (`POST /api/feedback`, saved to a second table). If it can't be sent, the browser keeps it and sends it later. Details are in [`docs/feedback-api.md`](docs/feedback-api.md).
+
+The **admin page** (`/admin`) lists every student, with a dot for each of the 8 areas (strong, partly there, missing, or not answered yet). It also shows totals by area and each student's answers. **Download CSV** exports the students shown, with each area's result and every answer. Names that look like spreadsheet formulas are defused. Admins can **delete** a student's quiz, for example when a family asks; their feedback is deleted with it. A **Feedback** section shows how students rated GapFinder, what they'd improve, and has its own CSV download.
 
 Results can also be downloaded as a PDF by the student. It's built in the browser.
 
@@ -51,7 +53,7 @@ Tests (no AWS needed):
 npm test
 ```
 
-They cover the quiz content and scoring, the save schema, the mock API, the API Gateway mapping templates (rendered with a Velocity engine, including names with quotes, newlines and emoji), the admin CSV, and the PDF report.
+They cover the quiz content and scoring, the save and feedback schemas, the mock API, the API Gateway mapping templates (rendered with a Velocity engine, including names with quotes, newlines and emoji), the admin CSV, and the PDF report.
 
 ## Deploy to AWS
 
@@ -153,7 +155,7 @@ API Gateway checks the Cognito sign-in on every `/api/admin/*` request. The admi
 
 ## Not done yet
 
-- Privacy: the quiz tells students that their first name and answers are saved for the GapFinder team. Before using it with a school, check the school's or district's rules for student data, and decide how long to keep it. There's no automatic deletion yet; admins delete by hand.
+- Privacy: the quiz tells students that their first name and answers are saved for the GapFinder team. Feedback has a free-text box, which may hold personal details despite the form asking students not to. Before using it with a school, check the school's or district's rules for student data (most students are under 13, so a parent notice may be needed), and decide how long to keep it. There's no automatic deletion yet; admins delete by hand.
 - The admin page reads the whole table in one request (up to 1 MB, roughly a few thousand quizzes). Paging will be needed past that.
 - Custom domain: the site uses the CloudFront `*.cloudfront.net` address until a domain and certificate are added.
 - CI/CD (GitHub Actions) for automatic deploys.

@@ -5,7 +5,7 @@ import {
   aws_dynamodb as ddb, aws_apigateway as apigw, aws_iam as iam, aws_cognito as cognito,
 } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
-import { sessionPutSchema, type JsonSchema } from '@mbq/shared';
+import { feedbackPostSchema, sessionPutSchema, type JsonSchema } from '@mbq/shared';
 import * as T from './templates';
 
 /** [API Gateway response type, status, message] for errors API Gateway answers itself. */
@@ -30,7 +30,8 @@ export interface MbqStackProps extends StackProps {
  *                       └─ /api/*  → API Gateway ──(mapping templates)──→ DynamoDB
  *                                     └─ /api/admin/* requires a Cognito sign-in
  *
- * Students save their first name and quiz answers (PUT /api/sessions). Admins list and delete them.
+ * Students save their first name and quiz answers (PUT /api/sessions) and can send feedback after
+ * their results (POST /api/feedback). Admins list and delete both.
  * API Gateway validates each request body against the JSON schema in shared/, then a mapping
  * template turns it into a DynamoDB call (see lib/templates.ts).
  */
@@ -45,6 +46,14 @@ export class MbqStack extends Stack {
     // One item per student quiz: id, clientId (ownership secret), name, answers (JSON), step, times.
     const sessions = new ddb.Table(this, 'GapFinderSessions', {
       partitionKey: { name: 'id', type: ddb.AttributeType.STRING },
+      billingMode: ddb.BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: prod },
+      deletionProtection: prod,
+      removalPolicy: prod ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+    });
+    // One item per feedback form: submissionId, sessionId (if any), createdAt, data (the form as JSON).
+    const feedback = new ddb.Table(this, 'GapFinderFeedback', {
+      partitionKey: { name: 'submissionId', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: prod },
       deletionProtection: prod,
@@ -88,7 +97,11 @@ export class MbqStack extends Stack {
       description: 'GapFinder API: request validation + direct DynamoDB integrations, no Lambda',
       cloudWatchRole: false,
       endpointTypes: [apigw.EndpointType.REGIONAL],
-      deployOptions: { stageName: 'live', throttlingRateLimit: 20, throttlingBurstLimit: 40, metricsEnabled: true },
+      deployOptions: {
+        stageName: 'live', throttlingRateLimit: 20, throttlingBurstLimit: 40, metricsEnabled: true,
+        // Feedback is public, anonymous and has free text: a tighter limit than the rest of the API.
+        methodOptions: { '/api/feedback/POST': { throttlingRateLimit: 5, throttlingBurstLimit: 20 } },
+      },
     });
 
     // Changes only reach the live stage through a new API Gateway deployment, and CDK doesn't notice
@@ -98,7 +111,7 @@ export class MbqStack extends Stack {
     const templates = Object.entries(T).map(([k, v]) => [k, typeof v === 'function' ? v('TABLE') : v]);
     const BAD_BODY = '{"error": "Invalid request", "detail": "$util.escapeJavaScript($context.error.validationErrorString)"}';
     api.latestDeployment?.addToLogicalId(createHash('sha256')
-      .update(JSON.stringify([templates, sessionPutSchema, BAD_BODY, GATEWAY_ERRORS]))
+      .update(JSON.stringify([templates, sessionPutSchema, feedbackPostSchema, BAD_BODY, GATEWAY_ERRORS]))
       .digest('hex'));
 
     // Consistent JSON errors for requests API Gateway rejects itself.
@@ -121,8 +134,9 @@ export class MbqStack extends Stack {
       return m;
     };
 
-    const role = new iam.Role(this, 'ApiDynamoRole', { assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'), description: 'Lets API Gateway save, list and delete GapFinder sessions' });
+    const role = new iam.Role(this, 'ApiDynamoRole', { assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'), description: 'Lets API Gateway save, list and delete GapFinder sessions and feedback' });
     role.addToPolicy(new iam.PolicyStatement({ actions: ['dynamodb:UpdateItem', 'dynamodb:Scan', 'dynamodb:DeleteItem'], resources: [sessions.tableArn] }));
+    role.addToPolicy(new iam.PolicyStatement({ actions: ['dynamodb:PutItem', 'dynamodb:Scan', 'dynamodb:DeleteItem'], resources: [feedback.tableArn] }));
 
     const json = (status: string) => ({ statusCode: status, responseModels: { 'application/json': apigw.Model.EMPTY_MODEL } });
     const dynamo = (action: string, requestTemplate: string, ok: { status: string; template: string }, clientError = '{"error": "Invalid request"}') =>
@@ -149,6 +163,11 @@ export class MbqStack extends Stack {
       dynamo('UpdateItem', T.sessionPutRequest(sessions.tableName), { status: '200', template: T.okResponse }, T.sessionPutClientError),
       { requestValidator: validator, requestModels: { 'application/json': model('SessionPut', sessionPutSchema) }, methodResponses: methodResponses('200') });
 
+    // Public: the feedback form after the results.
+    apiRoot.addResource('feedback').addMethod('POST',
+      dynamo('PutItem', T.feedbackPostRequest(feedback.tableName), { status: '200', template: T.okResponse }, T.feedbackPostClientError),
+      { requestValidator: validator, requestModels: { 'application/json': model('FeedbackPost', feedbackPostSchema) }, methodResponses: methodResponses('200') });
+
     // Admin: needs a Cognito access token in the X-Auth header. (A custom header, because
     // CloudFront only forwards the Authorization header when it's part of the cache key.)
     const authorizer = new apigw.CognitoUserPoolsAuthorizer(this, 'AdminAuthorizer', {
@@ -159,12 +178,20 @@ export class MbqStack extends Stack {
     const adminOnly: apigw.MethodOptions = {
       authorizer, authorizationType: apigw.AuthorizationType.COGNITO, authorizationScopes: ['openid'],
     };
-    const adminSessions = apiRoot.addResource('admin').addResource('sessions');
+    const admin = apiRoot.addResource('admin');
+    const adminSessions = admin.addResource('sessions');
     adminSessions.addMethod('GET',
       dynamo('Scan', T.scanRequest(sessions.tableName), { status: '200', template: T.sessionsScanResponse }),
       { ...adminOnly, methodResponses: methodResponses('200') });
     adminSessions.addResource('{id}').addMethod('DELETE',
       dynamo('DeleteItem', T.sessionDeleteRequest(sessions.tableName), { status: '200', template: T.okResponse }, T.sessionDeleteClientError),
+      { ...adminOnly, requestParameters: { 'method.request.path.id': true }, methodResponses: methodResponses('200') });
+    const adminFeedback = admin.addResource('feedback');
+    adminFeedback.addMethod('GET',
+      dynamo('Scan', T.scanRequest(feedback.tableName), { status: '200', template: T.feedbackScanResponse }),
+      { ...adminOnly, methodResponses: methodResponses('200') });
+    adminFeedback.addResource('{id}').addMethod('DELETE',
+      dynamo('DeleteItem', T.feedbackDeleteRequest(feedback.tableName), { status: '200', template: T.okResponse }, T.sessionDeleteClientError),
       { ...adminOnly, requestParameters: { 'method.request.path.id': true }, methodResponses: methodResponses('200') });
 
     // ---------- CloudFront ----------
@@ -232,6 +259,7 @@ export class MbqStack extends Stack {
     new CfnOutput(this, 'SiteBucket', { value: site.bucketName });
     new CfnOutput(this, 'DistributionId', { value: distribution.distributionId });
     new CfnOutput(this, 'SessionsTable', { value: sessions.tableName });
+    new CfnOutput(this, 'FeedbackTable', { value: feedback.tableName });
     new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId, description: 'Add admins here (Cognito console). Everyone in this pool is an admin.' });
     new CfnOutput(this, 'UserPoolClientId', { value: client.userPoolClientId });
     new CfnOutput(this, 'CognitoDomain', { value: domain.baseUrl() });

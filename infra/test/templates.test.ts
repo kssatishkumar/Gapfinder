@@ -95,3 +95,39 @@ test('scan request and fixed responses are valid JSON', () => {
   assert.deepEqual(render(T.scanRequest('Sessions'), {}).json(), { TableName: 'Sessions' });
   for (const t of [T.okResponse, T.serverError]) assert.doesNotThrow(() => JSON.parse(t));
 });
+
+test('feedback POST → conditional PutItem; the whole form, free text included, round-trips through a scan', () => {
+  const body = {
+    schemaVersion: 1, submissionId: ids.s, sessionId: ids.c, quizVersion: 'eoms-24q-v1', helpfulness: 4,
+    questionsClear: 'most', confusingAreas: ['money', 'study'], resultsAccurate: null, mostUseful: 'card_steps',
+    willTryStep: 'this_week', length: 'about_right', improve: NASTY,
+    results: { classes: 'partly', activities: 'strong', lead: 'missing', writing: 'partly', teachers: 'partly', study: 'partly', plans: 'partly', money: 'strong' },
+  };
+  const req = render(T.feedbackPostRequest('Feedback'), body).json();
+  assert.equal(req.TableName, 'Feedback');
+  assert.equal(req.ConditionExpression, 'attribute_not_exists(submissionId)');
+  assert.deepEqual(req.Item.submissionId, { S: ids.s });
+  assert.deepEqual(req.Item.sessionId, { S: ids.c });
+  assert.deepEqual(req.Item.createdAt, { N: '1795000000000' }, 'server time, not the browser clock');
+  assert.deepEqual(JSON.parse(req.Item.data.S), body, 'stored exactly');
+
+  const noSession = render(T.feedbackPostRequest('Feedback'), { ...body, sessionId: null }).json();
+  assert.equal(noSession.Item.sessionId, undefined, 'no empty sessionId attribute');
+
+  const scan = render(T.feedbackScanResponse, { Items: [req.Item] }).json();
+  assert.deepEqual(scan, [{ createdAt: 1795000000000, feedback: body }]);
+  assert.deepEqual(render(T.feedbackScanResponse, { Items: [] }).json(), []);
+});
+
+test('feedback errors: a resend is a success, other 400s stay 400; DELETE is conditional', () => {
+  const dup = render(T.feedbackPostClientError, { __type: 'x#ConditionalCheckFailedException' });
+  assert.equal(dup.status, 200);
+  assert.deepEqual(dup.json(), { ok: true });
+  const other = render(T.feedbackPostClientError, { __type: 'x#ValidationException' });
+  assert.equal(other.status, undefined);
+  assert.equal(other.json().error, 'Invalid request');
+  const del = render(T.feedbackDeleteRequest('Feedback'), {}, { params: { id: `x"}, "TableName": "Other` } }).json();
+  assert.equal(del.TableName, 'Feedback');
+  assert.equal(del.Key.submissionId.S, `x"}, "TableName": "Other`);
+  assert.equal(del.ConditionExpression, 'attribute_exists(submissionId)');
+});

@@ -7,20 +7,22 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv-draft-04';
-import { sessionPutSchema, type SessionPut, type SessionRow } from '@mbq/shared';
+import { feedbackPostSchema, sessionPutSchema, type FeedbackPost, type FeedbackRow, type SessionPut, type SessionRow } from '@mbq/shared';
 
 type StoredSession = SessionRow & { clientId: string };
-interface Db { sessions: StoredSession[] }
+interface Db { sessions: StoredSession[]; feedback: FeedbackRow[] }
 
 const ajv = new Ajv({ allErrors: true });
 const validateSession = ajv.compile(sessionPutSchema);
+const validateFeedback = ajv.compile(feedbackPostSchema);
 
 export function createMockApi(dbFile: string | null) {
-  let db: Db = { sessions: [] };
+  let db: Db = { sessions: [], feedback: [] };
   if (dbFile && existsSync(dbFile)) {
     const loaded = JSON.parse(readFileSync(dbFile, 'utf8'));
     // Older mock databases held other tables; keep only GapFinder sessions in the current shape.
     db.sessions = Array.isArray(loaded.sessions) ? loaded.sessions.filter((s: StoredSession) => typeof s.step === 'number') : [];
+    db.feedback = Array.isArray(loaded.feedback) ? loaded.feedback.filter((f: FeedbackRow) => f?.feedback?.submissionId) : [];
   }
   const persist = () => {
     if (!dbFile) return;
@@ -62,10 +64,33 @@ export function createMockApi(dbFile: string | null) {
       return send(res, 200, { ok: true });
     }
 
+    if (method === 'POST' && path === '/api/feedback') {
+      let b: unknown;
+      try { b = await readJson(req); } catch { return send(res, 400, { error: 'Invalid request', detail: 'Body is not JSON' }); }
+      if (!validateFeedback(b)) return send(res, 400, { error: 'Invalid request', detail: ajv.errorsText(validateFeedback.errors) });
+      const f = b as unknown as FeedbackPost;
+      // A resend of the same submission is accepted but not stored twice.
+      if (!db.feedback.some(x => x.feedback.submissionId === f.submissionId)) {
+        db.feedback.push({ createdAt: now, feedback: f });
+        persist();
+      }
+      return send(res, 200, { ok: true });
+    }
+
     if (path.startsWith('/api/admin/')) {
       if (!req.headers['x-auth']) return send(res, 401, { error: 'Not signed in' });
       if (method === 'GET' && path === '/api/admin/sessions') {
         return send(res, 200, db.sessions.map(({ clientId: _secret, ...row }) => row));
+      }
+      if (method === 'GET' && path === '/api/admin/feedback') return send(res, 200, db.feedback);
+      const fm = /^\/api\/admin\/feedback\/([^/]+)$/.exec(path);
+      if (method === 'DELETE' && fm) {
+        const id = decodeURIComponent(fm[1]);
+        const before = db.feedback.length;
+        db.feedback = db.feedback.filter(x => x.feedback.submissionId !== id);
+        if (db.feedback.length === before) return send(res, 404, { error: 'Not found' });
+        persist();
+        return send(res, 200, { ok: true });
       }
       const m = /^\/api\/admin\/sessions\/([^/]+)$/.exec(path);
       if (method === 'DELETE' && m) {

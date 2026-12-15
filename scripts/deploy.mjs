@@ -241,6 +241,8 @@ await check('/config.json', (r, b) => r.ok && b.includes('"cognito"'));
 await check('/api/admin/sessions', (r) => r.status === 401);
 // An invalid body is rejected by API Gateway's validation, so this check never writes anything.
 await check('/api/sessions', (r) => r.status === 400, { method: 'PUT', body: '{"id":"smoke-test"}' });
+await check('/api/feedback', (r) => r.status === 400, { method: 'POST', body: '{"submissionId":"smoke-test"}' });
+await check('/api/admin/feedback', (r) => r.status === 401);
 
 console.log('\n' + green(bold(`✔ Deployed ${opt.stage}`)));
 console.log(`

@@ -1,6 +1,5 @@
-// The post-quiz feedback form: its questions, the body the browser sends, and the JSON Schema
-// (draft 4, for API Gateway) the backend can validate it with. The backend isn't built yet; the
-// contract for it is in docs/feedback-api.md.
+// The post-quiz feedback form: its questions, the body the browser sends (POST /api/feedback), and the
+// JSON Schema (draft 4) API Gateway validates it with. The API is described in docs/feedback-api.md.
 import { AREAS } from './gapfinderData';
 import type { Card, Level } from './gapfinderScore';
 
@@ -51,6 +50,9 @@ export interface FeedbackAnswers {
   length: string | null;
   improve: string;
 }
+
+/** A saved feedback form, as GET /api/admin/feedback returns it. createdAt is the server's time. */
+export interface FeedbackRow { createdAt: number; feedback: FeedbackPost }
 
 /** POST /api/feedback body. */
 export interface FeedbackPost extends Omit<FeedbackAnswers, 'helpfulness'> {

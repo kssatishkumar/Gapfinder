@@ -59,7 +59,7 @@ export function FeedbackForm({ cards, sessionId, onClose, onSent }: {
         {done ? (
           <div className="fb-done">
             <p>Your feedback helps us make GapFinder better for other students.</p>
-            {done === 'saved-locally' && <p className="fb-hint">Test mode: the feedback server isn’t connected yet, so this was saved on this device.</p>}
+            {done === 'saved-locally' && <p className="fb-hint">We couldn’t reach GapFinder just now, so your feedback is saved on this device and will be sent next time.</p>}
             <button type="button" className="gf-btn gf-primary" onClick={onClose}>Back to my results</button>
           </div>
         ) : (

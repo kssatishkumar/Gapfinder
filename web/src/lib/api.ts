@@ -1,4 +1,4 @@
-import type { SessionPut, SessionRow } from '@mbq/shared';
+import type { FeedbackRow, SessionPut, SessionRow } from '@mbq/shared';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -24,5 +24,7 @@ export const api = {
   admin: {
     sessions: (token: string) => call<SessionRow[]>('GET', '/admin/sessions', undefined, token),
     deleteSession: (id: string, token: string) => call<{ ok: true }>('DELETE', '/admin/sessions/' + encodeURIComponent(id), undefined, token),
+    feedback: (token: string) => call<FeedbackRow[]>('GET', '/admin/feedback', undefined, token),
+    deleteFeedback: (id: string, token: string) => call<{ ok: true }>('DELETE', '/admin/feedback/' + encodeURIComponent(id), undefined, token),
   },
 };

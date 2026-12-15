@@ -26,3 +26,19 @@ test('one row per student with area results and answer labels', () => {
   assert.match(lines[2], /^Li,In progress,1 of 24,/);
   assert.match(lines[2], /Grade-level math/);
 });
+
+test('feedback CSV: answer labels, the student name, and free text kept safe', async () => {
+  const { feedbackCsv } = await import('./adminCsv');
+  const results = { classes: 'partly', activities: 'strong', lead: 'missing', writing: 'partly', teachers: 'partly', study: 'partly', plans: 'partly', money: 'strong' } as const;
+  const base = { schemaVersion: 1 as const, quizVersion: 'eoms-24q-v1', questionsClear: 'most', confusingAreas: ['money', 'study'], resultsAccurate: null,
+    mostUseful: 'card_steps', willTryStep: 'this_week', length: 'about_right', results: { ...results } };
+  const csv = feedbackCsv([
+    { createdAt: Date.UTC(2026, 11, 3, 10), feedback: { ...base, submissionId: 'f1', sessionId: 'a', helpfulness: 4, improve: '=cmd|"x"\nmore' } },
+    { createdAt: Date.UTC(2026, 11, 4, 10), feedback: { ...base, submissionId: 'f2', sessionId: null, helpfulness: 2, improve: '', confusingAreas: [] } },
+  ], new Map([['a', 'Maya']]));
+  const text = csv.replace(/^﻿/, '');
+  assert.match(text, /^Sent \(UTC\),Student,How helpful were your results\?/);
+  assert.match(text, /\r\n2026-12-03 10:00,Maya,4,Most of them,Paying for college and AI; Study habits,,The steps when I clicked a card,"Yes, this week",About right,/);
+  assert.match(text, /"'=cmd\|""x""\nmore"/, 'formula defused, quotes doubled, newline kept inside quotes');
+  assert.match(text, /\r\n2026-12-04 10:00,,2,Most of them,None,/);
+});

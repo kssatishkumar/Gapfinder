@@ -41,3 +41,21 @@ test('admin list needs X-Auth, hides the client secret, and can delete', async (
   assert.equal((await call('DELETE', `/api/admin/sessions/${id}`, undefined, admin)).status, 404);
   assert.equal((await call('GET', '/api/admin/sessions', undefined, admin)).json.length, 0);
 });
+
+test('feedback: validated, a resend is stored once, admin can list and delete', async () => {
+  const results = { classes: 'partly', activities: 'strong', lead: 'missing', writing: 'partly', teachers: 'partly', study: 'partly', plans: 'partly', money: 'strong' };
+  const body = { schemaVersion: 1, submissionId: randomUUID(), sessionId: null, quizVersion: 'eoms-24q-v1', helpfulness: 5,
+    questionsClear: 'all', confusingAreas: [], resultsAccurate: 'yes', mostUseful: 'map', willTryStep: 'maybe', length: 'about_right', improve: 'More examples', results };
+  assert.equal((await call('POST', '/api/feedback', body)).status, 200);
+  assert.equal((await call('POST', '/api/feedback', body)).status, 200, 'a resend is still a success');
+  assert.equal((await call('POST', '/api/feedback', { ...body, submissionId: randomUUID(), helpfulness: 9 })).status, 400);
+  assert.equal((await call('POST', '/api/feedback', { ...body, submissionId: randomUUID(), extra: 1 })).status, 400);
+
+  assert.equal((await call('GET', '/api/admin/feedback')).status, 401);
+  const rows = (await call('GET', '/api/admin/feedback', undefined, admin)).json;
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].feedback, body);
+  assert.equal(typeof rows[0].createdAt, 'number');
+  assert.equal((await call('DELETE', `/api/admin/feedback/${body.submissionId}`, undefined, admin)).status, 200);
+  assert.equal((await call('DELETE', `/api/admin/feedback/${body.submissionId}`, undefined, admin)).status, 404);
+});

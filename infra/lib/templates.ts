@@ -59,3 +59,42 @@ export const sessionDeleteClientError = `#set($t = "$input.path('$.__type')")
 #end`;
 
 export const serverError = `{"error": "Something went wrong"}`;
+
+// ---------- feedback ----------
+// The whole validated body is stored as one JSON string (data), plus the key, the quiz session it
+// belongs to, and a server timestamp. Free text (improve) is inside data, so it goes through escapeJavaScript.
+
+/** POST /api/feedback → PutItem. submissionId is new for each submission; a resend is ignored. */
+export const feedbackPostRequest = (table: string) => `#set($b = $input.path('$'))
+{
+  "TableName": "${table}",
+  "Item": {
+    "submissionId": { "S": "$b.submissionId" },
+#if("$!b.sessionId" != "")
+    "sessionId": { "S": "$b.sessionId" },
+#end
+    "createdAt": { "N": "$context.requestTimeEpoch" },
+    "data": { "S": "${esc("$input.json('$')")}" }
+  },
+  "ConditionExpression": "attribute_not_exists(submissionId)"
+}`;
+
+/** A repeat of a submission already saved is still a success for the browser. */
+export const feedbackPostClientError = `#set($t = "$input.path('$.__type')")
+#if($t.contains("ConditionalCheckFailed"))
+#set($context.responseOverride.status = 200)
+{"ok": true}
+#else
+{"error": "Invalid request"}
+#end`;
+
+/** GET /api/admin/feedback → Scan. data is JSON written by $input.json, so it's emitted as is. */
+export const feedbackScanResponse = `#set($items = $input.path('$.Items'))
+[#foreach($i in $items){"createdAt": $i.createdAt.N, "feedback": $i.data.S}#if($foreach.hasNext), #end#end]`;
+
+/** DELETE /api/admin/feedback/{id} → DeleteItem; deleting one that doesn't exist is a 404. */
+export const feedbackDeleteRequest = (table: string) => `{
+  "TableName": "${table}",
+  "Key": { "submissionId": { "S": "${esc("$input.params('id')")}" } },
+  "ConditionExpression": "attribute_exists(submissionId)"
+}`;

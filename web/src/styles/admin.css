@@ -83,3 +83,17 @@
   .ad-areas li { grid-template-columns: 1fr; gap: 4px; }
   .ad-counts { text-align: left; }
 }
+
+/* Feedback */
+.ad-tally { margin: 0 0 14px; display: grid; gap: 8px; }
+.ad-tally div { display: grid; grid-template-columns: minmax(180px, 300px) 1fr; gap: 12px; font-size: 13.5px; }
+.ad-tally dt { font-weight: 650; }
+.ad-tally dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ad-tally dd span { background: var(--gf-purple-soft); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; }
+.ad-tally dd span.zero { background: #f3f2f7; color: var(--gf-muted); }
+.ad-fb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ad-fb-list li { border-top: 1px solid #f0eef7; padding-top: 8px; }
+.ad-fb-head { display: flex; gap: 6px 12px; align-items: baseline; flex-wrap: wrap; font-size: 14px; }
+.ad-fb-head .ad-btn { margin-left: auto; }
+.ad-fb-list blockquote { margin: 6px 0 0; padding: 6px 12px; border-left: 3px solid var(--gf-purple-line); background: #faf9fe; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .ad-tally div { grid-template-columns: 1fr; gap: 2px; } }
