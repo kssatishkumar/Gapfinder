@@ -1,16 +1,16 @@
-# My Big Quest
+# GapFinder
 
-A web app that helps students in grades 6–12 find the gaps in their college plan, talk to mentors, and read short tips.
+GapFinder is a quiz for the end of middle school. It shows where a student stands on what colleges look for, and their next steps.
 Built from the design prototypes in [`prototype/`](prototype/) (kept for reference only).
 
-It runs on AWS with **no servers and no Lambda functions**: CloudFront serves the site from S3, and API Gateway writes form data straight into DynamoDB.
+It runs on AWS with **no servers and no Lambda functions**: CloudFront serves the site from S3, and API Gateway writes quiz answers straight into DynamoDB.
 
 ## What's in it
 
 | Folder | What it is |
 | --- | --- |
-| `web/` | React + TypeScript app (Vite): Home, GapFinder quiz, Mentors, Tips, and an `/admin` page |
-| `shared/` | Quiz content and scoring, the mentor list, and the JSON schemas every request is checked against |
+| `web/` | React + TypeScript app (Vite): the home page at `/`, the quiz at `/gapfinder`, and the signed-in `/admin` page. Saving is in `web/src/lib/gapfinderStore.ts`, the PDF in `gapfinderPdf.ts`, the admin CSV in `adminCsv.ts`. The site-wide design is in `web/src/styles/site.css` |
+| `shared/` | The quiz itself: questions, notes and resource links (`gapfinderData.ts`), scoring (`gapfinderScore.ts`), and the JSON schema every save is checked against (`schemas.ts`) |
 | `infra/` | AWS CDK stack: S3, CloudFront, API Gateway, DynamoDB and Cognito. `lib/templates.ts` holds the API Gateway → DynamoDB mappings |
 | `mock-api/` | A local stand-in for the AWS API, for development only. Never deployed |
 | `scripts/deploy.mjs` | The deploy script |
@@ -23,15 +23,15 @@ Browser → CloudFront ─┬─ /*      → S3 (the React app)
                                     └─ /api/admin/* needs a Cognito sign-in
 ```
 
-Students don't sign up. They type their name before the quiz starts, each browser gets a random id, and the quiz autosaves as they answer. API Gateway checks every request against the JSON schemas in `shared/src/schemas.ts` (for example, only real question and answer ids are accepted), then a mapping template turns it into a DynamoDB call.
+Students don't sign up. Before the quiz they type their **first name only**. Each quiz gets a random id, and its answers are saved as the student goes (`PUT /api/sessions`, a moment after each answer). A copy is also kept in the browser, so they can stop and come back on the same device. The browser also keeps a second random id that proves the quiz is its own, so nobody else can overwrite it. That id is never shown to admins. API Gateway checks every save against the JSON schema in `shared/src/schemas.ts`: only real question keys and option numbers are accepted, and names are 1–30 characters. Then a mapping template turns the save into a DynamoDB call.
 
-| DynamoDB table | Holds |
-| --- | --- |
-| Quiz sessions | The student's name, their answers, how far they got, and when they finished. A browser can only update its own session |
-| Feedback | The post-quiz feedback form |
-| Mentor requests | Chat requests, with the parent or guardian's email |
+One DynamoDB table holds one item per quiz: the first name, the answers, how far the student got, and when they started, last saved and finished.
 
-The admin page reads these tables and works out the stats (gaps per area, ratings) in the browser. Overview, Feedback and Quiz sessions each have a **Download CSV** button (built in the browser too, in `shared/src/csv.ts`) that opens in Excel or Google Sheets. The Overview file is totals only, by grade, with no personal data, so it's the one to share. Quiz sessions can also be downloaded without names. Mentor requests can't be downloaded, so parents' emails stay behind the admin sign-in. The mentor list is part of the site (`shared/src/mentors.ts`).
+The **admin page** (`/admin`) lists every student, with a dot for each of the 8 areas (strong, partly there, missing, or not answered yet). It also shows totals by area and each student's answers. **Download CSV** exports the students shown, with each area's result and every answer. Names that look like spreadsheet formulas are defused. Admins can **delete** a student's quiz, for example when a family asks.
+
+Results can also be downloaded as a PDF by the student. It's built in the browser.
+
+Old addresses still work: `/snapshot` redirects to `/gapfinder`, and `/tips`, `/mentors` and the other old pages redirect to the home page. The AWS stack and npm packages keep the older name `MyBigQuest` / `my-big-quest`, because renaming the stack would replace the live site.
 
 ## Run it locally
 
@@ -45,13 +45,13 @@ npm run dev:web
 
 Open http://localhost:5173. `dev:api` runs the mock API, which keeps data in `.local/mock-db.json` (delete it to start fresh). Locally, `/admin` opens without signing in (`web/public/config.json` says `"mode": "dev"`).
 
-Tests (no AWS or database needed):
+Tests (no AWS needed):
 
 ```bash
 npm test
 ```
 
-They cover the quiz scoring, the request schemas, the mock API, and the API Gateway mapping templates (rendered with a Velocity engine, including text with quotes, newlines and emoji).
+They cover the quiz content and scoring, the save schema, the mock API, the API Gateway mapping templates (rendered with a Velocity engine, including names with quotes, newlines and emoji), the admin CSV, and the PDF report.
 
 ## Deploy to AWS
 
@@ -61,22 +61,23 @@ Deploy with the script. It checks your AWS access, typechecks, tests, builds the
 npm run deploy -- staging --admin-email you@example.com
 ```
 
-That's the first deploy. `--admin-email` creates the first admin, and Cognito emails them a temporary password. Add `--bootstrap` if the AWS account and region have never been set up for CDK. The first deploy takes about 5–10 minutes, mostly CloudFront.
+That's the first deploy. `--admin-email` creates the first admin, and Cognito emails them a temporary password. Later deploys leave it out. Add `--bootstrap` if the AWS account and region have never been set up for CDK. The first deploy takes about 5–10 minutes, mostly CloudFront.
 
-After that:
-
-```bash
-npm run deploy -- staging
-```
+For prod:
 
 ```bash
 npm run deploy -- prod
 ```
 
-Prod asks you to type `prod` to confirm, refuses uncommitted changes, and always runs the tests. Prod tables have deletion protection and point-in-time recovery, and are kept if the stack is deleted.
+Prod asks you to type `prod` to confirm, refuses uncommitted changes, and always runs the tests.
+
+Prod asks you to type `prod` to confirm, refuses uncommitted changes, and always runs the tests. The prod table has deletion protection and point-in-time recovery, and is kept if the stack is deleted.
+
+**Stacks deployed before GapFinder** still have the old `QuizSessions`, `Feedback` and `MentorRequests` tables. GapFinder stores answers in a different shape, so it uses a new table, and the next deploy removes the old ones from the stack. The script warns you first. On staging they are deleted with their data. On prod they were set to be kept, so they stay in the account outside the stack until you delete them by hand. Export any data you need first. Admin accounts are kept: it's the same Cognito user pool.
 
 | Option | What it does |
 | --- | --- |
+| `--admin-email <email>` | First deploy only: invite the first admin |
 | `--profile <name>` / `--region <region>` | Which AWS profile and region to use |
 | `--dry-run` | Checks, tests, build and `cdk synth` only. Makes no AWS calls |
 | `--yes` | No confirmation prompt; approves IAM changes automatically (for CI) |
@@ -152,7 +153,7 @@ API Gateway checks the Cognito sign-in on every `/api/admin/*` request. The admi
 
 ## Not done yet
 
-- Emails: mentor requests are saved and shown on `/admin`, but nothing is emailed yet (planned: Amazon SES).
+- Privacy: the quiz tells students that their first name and answers are saved for the GapFinder team. Before using it with a school, check the school's or district's rules for student data, and decide how long to keep it. There's no automatic deletion yet; admins delete by hand.
+- The admin page reads the whole table in one request (up to 1 MB, roughly a few thousand quizzes). Paging will be needed past that.
 - Custom domain: the site uses the CloudFront `*.cloudfront.net` address until a domain and certificate are added.
-- The admin page reads each table in one request (up to 1 MB of data, thousands of rows). Paging will be needed if it grows past that.
 - CI/CD (GitHub Actions) for automatic deploys.

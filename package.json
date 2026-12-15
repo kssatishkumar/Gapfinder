@@ -8,8 +8,9 @@
     "infra"
   ],
   "scripts": {
-    "dev:api": "npm run dev -w mock-api",
+    "dev": "npm run dev -w web",
     "dev:web": "npm run dev -w web",
+    "dev:api": "npm run dev -w mock-api",
     "build": "npm run build -w web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",

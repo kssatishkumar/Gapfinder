@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deploys My Big Quest to AWS: checks, tests, builds the web app, runs `cdk deploy`, then smoke-tests the site.
+// Deploys GapFinder (stack: My Big Quest) to AWS: checks, tests, builds the web app, runs `cdk deploy`, then smoke-tests the site.
 //
 //   npm run deploy -- staging
 //   npm run deploy -- staging --admin-email you@example.com     (first deploy: invites the first admin)
@@ -149,8 +149,18 @@ if (!opt.dryRun) {
 
   const existing = run('aws', ['cloudformation', 'describe-stacks', '--stack-name', stackName, '--query', 'Stacks[0].StackStatus', '--output', 'text', ...awsArgs, '--region', region], { capture: true, allowFail: true });
   info(`stack ${stackName}: ${existing.status === 0 ? existing.stdout.trim() : 'not created yet (first deploy)'}`);
-  if (existing.status === 0 && opt.adminEmail) fail('--admin-email is only for the first deploy. To add more admins, create them in Cognito and add them to the "admins" group (see README).');
-  if (existing.status !== 0 && !opt.adminEmail) warn('First deploy without --admin-email: nobody will be able to sign in to /admin until you add a user to the "admins" group in Cognito.');
+  if (existing.status === 0) {
+    if (opt.adminEmail) fail('--admin-email is only for the first deploy. To add more admins, invite them in Cognito (see README).');
+    // Stacks deployed before GapFinder still have the old quiz, feedback and mentor-request tables.
+    const old = run('aws', ['cloudformation', 'describe-stack-resources', '--stack-name', stackName, '--query', "StackResources[?ResourceType=='AWS::DynamoDB::Table'].LogicalResourceId", '--output', 'text', ...awsArgs, '--region', region], { capture: true, allowFail: true });
+    if (old.status === 0 && /QuizSessions|Feedback|MentorRequests/.test(old.stdout)) {
+      warn('This deploy REMOVES the old QuizSessions, Feedback and MentorRequests tables from this stack (GapFinder uses a new table).');
+      warn(prod ? 'Prod tables are set to be kept (RETAIN): they stay in the account, outside the stack, until you delete them by hand.'
+                : 'Staging tables are DELETED with their data. Export anything you need first.');
+    }
+  } else if (!opt.adminEmail) {
+    warn('First deploy without --admin-email: nobody can sign in to /admin until you invite someone in Cognito (see README).');
+  }
 
   const summary = [`stage ${opt.stage}`, `account ${account}`, `region ${region}`, `commit ${commit}${dirty ? ' + uncommitted changes' : ''}`, ...(opt.adminEmail ? [`first admin ${opt.adminEmail}`] : [])].join(', ');
   if (!opt.yes) {
@@ -226,7 +236,7 @@ async function check(path, test, { tries = 10, method = 'GET', body } = {}) {
   }
 }
 await check('/', (r, b) => r.ok && b.includes('<div id="root">'));
-await check('/mentors', (r, b) => r.ok && b.includes('<div id="root">'));
+await check('/gapfinder', (r, b) => r.ok && b.includes('<div id="root">'));
 await check('/config.json', (r, b) => r.ok && b.includes('"cognito"'));
 await check('/api/admin/sessions', (r) => r.status === 401);
 // An invalid body is rejected by API Gateway's validation, so this check never writes anything.

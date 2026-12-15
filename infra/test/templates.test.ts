@@ -1,6 +1,6 @@
 // Renders the API Gateway mapping templates with a Velocity engine and a mock of API Gateway's
 // $input / $util / $context, then checks the DynamoDB requests and the API responses are valid JSON
-// and that text survives the round trip unchanged (quotes, apostrophes, newlines, unicode, VTL syntax).
+// and that the name survives the round trip unchanged (quotes, apostrophes, newlines, unicode, VTL syntax).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import velocity from 'velocityjs';
@@ -41,33 +41,34 @@ function render(template: string, body: unknown, extra: { params?: Record<string
 }
 
 /** Turns a DynamoDB request's attribute map into what Scan would return later. */
-const asStored = (item: Record<string, Record<string, string>>) => item;
 
 const NASTY = `He said "hi" & it's \\fine\\ — <b>ok</b>\nline 2\ttab 🙂 $util #set($x = 1) ${'{'}'}`;
-const ids = { s: '3f2b8c1e-5a6d-4e7f-8a9b-0c1d2e3f4a5b', c: '11111111-2222-4333-8444-555555555555' };
+const ids = { s: "3f2b8c1e-5a6d-4e7f-8a9b-0c1d2e3f4a5b", c: "11111111-2222-4333-8444-555555555555" };
 
-test('session PUT → UpdateItem with ownership condition; answers round-trip through a scan', () => {
-  const body = { id: ids.s, clientId: ids.c, name: NASTY, answers: { grade: '9', depth: 'a3', depth_text: `it's "chess"` }, pos: 9, completed: true };
+test('session PUT → UpdateItem with ownership condition; answers and name round-trip through a scan', () => {
+  const answers = { classes0: 0, classes1: 3, activities0: [0, 2, 5] };
+  const body = { id: ids.s, clientId: ids.c, name: NASTY, answers, step: 23, completed: true };
   const req = render(T.sessionPutRequest('Sessions'), body).json();
   assert.equal(req.TableName, 'Sessions');
   assert.deepEqual(req.Key, { id: { S: ids.s } });
-  assert.match(req.UpdateExpression, /completedAt = if_not_exists\(completedAt, :t\)/);
   assert.equal(req.ConditionExpression, 'attribute_not_exists(id) OR clientId = :c');
-  assert.equal(req.ExpressionAttributeValues[':p'].N, '9');
-  assert.equal(req.ExpressionAttributeValues[':n'].S, NASTY);
-  assert.deepEqual(req.ExpressionAttributeNames, { '#n': 'name' }, 'name is a DynamoDB reserved word');
+  assert.match(req.UpdateExpression, /completedAt = if_not_exists\(completedAt, :t\)/);
   assert.match(req.UpdateExpression, /#n = :n/);
-  assert.deepEqual(JSON.parse(req.ExpressionAttributeValues[':a'].S), body.answers, 'answers stored as exact JSON');
+  assert.deepEqual(req.ExpressionAttributeNames, { '#n': 'name' }, 'name is a DynamoDB reserved word');
+  assert.equal(req.ExpressionAttributeValues[':s'].N, '23');
+  assert.equal(req.ExpressionAttributeValues[':n'].S, NASTY);
+  assert.deepEqual(JSON.parse(req.ExpressionAttributeValues[':a'].S), answers, 'answers stored as exact JSON');
 
-  const notDone = render(T.sessionPutRequest('Sessions'), { ...body, completed: false, pos: 3 }).json();
+  const notDone = render(T.sessionPutRequest('Sessions'), { ...body, completed: false, step: 3 }).json();
   assert.doesNotMatch(notDone.UpdateExpression, /completedAt/);
 
-  const stored = { id: { S: ids.s }, clientId: { S: ids.c }, name: { S: NASTY }, answers: { S: req.ExpressionAttributeValues[':a'].S }, pos: { N: '9' }, createdAt: { N: '1' }, updatedAt: { N: '2' }, completedAt: { N: '2' } };
-  const inProgress = { id: { S: 'x' }, clientId: { S: ids.c }, answers: { S: '{}' }, pos: { N: '0' }, createdAt: { N: '1' }, updatedAt: { N: '1' } };
-  const rows = render(T.sessionsScanResponse, { Items: [stored, inProgress] }).json();
-  assert.deepEqual(rows[0], { id: ids.s, clientId: ids.c, name: NASTY, answers: body.answers, pos: 9, createdAt: 1, updatedAt: 2, completedAt: 2 });
+  const stored = { id: { S: ids.s }, clientId: { S: ids.c }, name: { S: NASTY }, answers: { S: req.ExpressionAttributeValues[':a'].S }, step: { N: '23' }, createdAt: { N: '1' }, updatedAt: { N: '2' }, completedAt: { N: '2' } };
+  const inProgress = { id: { S: 'x' }, clientId: { S: ids.c }, name: { S: 'Li' }, answers: { S: '{}' }, step: { N: '0' }, createdAt: { N: '1' }, updatedAt: { N: '1' } };
+  const scan = render(T.sessionsScanResponse, { Items: [stored, inProgress] });
+  const rows = scan.json();
+  assert.deepEqual(rows[0], { id: ids.s, name: NASTY, answers, step: 23, createdAt: 1, updatedAt: 2, completedAt: 2 });
   assert.equal(rows[1].completedAt, null);
-  assert.equal(rows[1].name, null, 'sessions saved before names were asked');
+  assert.doesNotMatch(scan.text, /clientId|11111111/, 'the ownership secret never leaves the API');
   assert.deepEqual(render(T.sessionsScanResponse, { Items: [] }).json(), []);
 });
 
@@ -80,63 +81,17 @@ test('session PUT errors: failed ownership condition → 403, other 400s stay 40
   assert.equal(other.json().error, 'Invalid request');
 });
 
-test('feedback POST → PutItem; nasty text survives write and read', () => {
-  const body = { clientId: ids.c, sessionId: ids.s, rating: 'Very helpful', useful: 'depth', wrong: NASTY, wish: '' };
-  const req = render(T.feedbackPostRequest('Feedback'), body).json();
-  assert.equal(req.Item.id.S, 'req-123');
-  assert.equal(req.Item.wrong.S, NASTY);
-  assert.equal(req.Item.wish.S, '');
-  assert.equal(req.Item.createdAt.N, '1795000000000');
-
-  const noSession = render(T.feedbackPostRequest('Feedback'), { ...body, sessionId: null, useful: null }).json();
-  assert.equal(noSession.Item.sessionId, undefined);
-  assert.equal(noSession.Item.useful, undefined);
-
-  const rows = render(T.feedbackScanResponse, { Items: [asStored(req.Item), asStored(noSession.Item)] }).json();
-  assert.equal(rows[0].wrong, NASTY);
-  assert.equal(rows[0].sessionId, ids.s);
-  assert.equal(rows[1].sessionId, null);
-  assert.equal(rows[1].useful, null);
-  assert.equal(rows[0].createdAt, 1795000000000);
-  assert.deepEqual(render(T.createdResponse, {}).json(), { id: 'req-123' });
-});
-
-test('mentor request POST → PutItem with status "new"; message and email round-trip', () => {
-  const body = { clientId: ids.c, sessionId: null, mentorId: 'bell', grade: 8, message: NASTY, parentEmail: "o'brien@example.com" };
-  const req = render(T.mentorRequestPostRequest('Requests'), body).json();
-  assert.equal(req.Item.status.S, 'new');
-  assert.equal(req.Item.grade.N, '8');
-  assert.equal(req.Item.message.S, NASTY);
-  assert.equal(req.Item.parentEmail.S, "o'brien@example.com");
-  assert.equal(req.Item.sessionId, undefined);
-
-  const noGrade = render(T.mentorRequestPostRequest('Requests'), { ...body, grade: null }).json();
-  assert.equal(noGrade.Item.grade, undefined);
-
-  const rows = render(T.requestsScanResponse, { Items: [req.Item, noGrade.Item] }).json();
-  assert.equal(rows[0].message, NASTY);
-  assert.equal(rows[0].parentEmail, "o'brien@example.com");
-  assert.equal(rows[0].grade, 8);
-  assert.equal(rows[1].grade, null);
-  assert.equal(rows[0].status, 'new');
-});
-
-test('request status PATCH → conditional UpdateItem; missing request → 404', () => {
-  const req = render(T.requestStatusRequest('Requests'), { status: 'contacted' }, { params: { id: 'req-123' } }).json();
-  assert.deepEqual(req.Key, { id: { S: 'req-123' } });
-  assert.equal(req.ExpressionAttributeValues[':s'].S, 'contacted');
-  assert.equal(req.ConditionExpression, 'attribute_exists(id)');
-  // A crafted path id can't break out of the JSON string.
-  const evil = render(T.requestStatusRequest('Requests'), { status: 'closed' }, { params: { id: `x"}, "TableName": "Other` } }).json();
-  assert.equal(evil.TableName, 'Requests');
+test('session DELETE → conditional DeleteItem; a crafted id cannot break out; missing → 404', () => {
+  const req = render(T.sessionDeleteRequest('Sessions'), {}, { params: { id: ids.s } }).json();
+  assert.deepEqual(req, { TableName: 'Sessions', Key: { id: { S: ids.s } }, ConditionExpression: 'attribute_exists(id)' });
+  const evil = render(T.sessionDeleteRequest('Sessions'), {}, { params: { id: `x"}, "TableName": "Other` } }).json();
+  assert.equal(evil.TableName, 'Sessions');
   assert.equal(evil.Key.id.S, `x"}, "TableName": "Other`);
-
-  const missing = render(T.requestStatusClientError, { __type: 'x#ConditionalCheckFailedException' });
+  const missing = render(T.sessionDeleteClientError, { __type: 'x#ConditionalCheckFailedException' });
   assert.equal(missing.status, 404);
-  assert.equal(missing.json().error, 'Request not found');
 });
 
-test('scan requests and fixed responses are valid JSON', () => {
+test('scan request and fixed responses are valid JSON', () => {
   assert.deepEqual(render(T.scanRequest('Sessions'), {}).json(), { TableName: 'Sessions' });
-  for (const t of [T.sessionPutOk, T.requestStatusOk, T.serverError]) assert.doesNotThrow(() => JSON.parse(t));
+  for (const t of [T.okResponse, T.serverError]) assert.doesNotThrow(() => JSON.parse(t));
 });

@@ -1,31 +1,27 @@
 // Local stand-in for the AWS API (API Gateway → DynamoDB), for development only. Never deployed.
-// Same routes, validation (the shared JSON schemas) and responses as the real API.
+// Same routes, validation (the shared JSON schema) and responses as the real API.
 // Data is kept in .local/mock-db.json. Admin routes accept any X-Auth header, since the
 // local admin page runs without Cognito (web/public/config.json says {"mode":"dev"}).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv-draft-04';
-import {
-  sessionPutSchema, feedbackPostSchema, mentorRequestPostSchema, requestStatusSchema,
-  type SessionRow, type FeedbackRow, type RequestRow, type SessionPut, type FeedbackPost, type MentorRequestPost,
-} from '@mbq/shared';
+import { sessionPutSchema, type SessionPut, type SessionRow } from '@mbq/shared';
 
-interface Db { sessions: SessionRow[]; feedback: FeedbackRow[]; requests: RequestRow[] }
+type StoredSession = SessionRow & { clientId: string };
+interface Db { sessions: StoredSession[] }
 
 const ajv = new Ajv({ allErrors: true });
-const validators = {
-  session: ajv.compile(sessionPutSchema),
-  feedback: ajv.compile(feedbackPostSchema),
-  request: ajv.compile(mentorRequestPostSchema),
-  status: ajv.compile(requestStatusSchema),
-};
+const validateSession = ajv.compile(sessionPutSchema);
 
 export function createMockApi(dbFile: string | null) {
-  let db: Db = { sessions: [], feedback: [], requests: [] };
-  if (dbFile && existsSync(dbFile)) db = JSON.parse(readFileSync(dbFile, 'utf8'));
+  let db: Db = { sessions: [] };
+  if (dbFile && existsSync(dbFile)) {
+    const loaded = JSON.parse(readFileSync(dbFile, 'utf8'));
+    // Older mock databases held other tables; keep only GapFinder sessions in the current shape.
+    db.sessions = Array.isArray(loaded.sessions) ? loaded.sessions.filter((s: StoredSession) => typeof s.step === 'number') : [];
+  }
   const persist = () => {
     if (!dbFile) return;
     mkdirSync(dirname(dbFile), { recursive: true });
@@ -51,56 +47,32 @@ export function createMockApi(dbFile: string | null) {
     const method = req.method ?? 'GET';
     const now = Date.now();
 
-    const body = async (v: (typeof validators)[keyof typeof validators]) => {
-      let b: unknown;
-      try { b = await readJson(req); } catch { send(res, 400, { error: 'Invalid request', detail: 'Body is not JSON' }); return null; }
-      if (!v(b)) { send(res, 400, { error: 'Invalid request', detail: ajv.errorsText(v.errors) }); return null; }
-      return b;
-    };
-
     if (method === 'PUT' && path === '/api/sessions') {
-      const b = (await body(validators.session)) as SessionPut | null;
-      if (!b) return;
-      const existing = db.sessions.find(s => s.id === b.id);
-      if (existing && existing.clientId !== b.clientId) return send(res, 403, { error: 'This session belongs to someone else' });
-      const row: SessionRow = existing ?? { id: b.id, clientId: b.clientId, name: b.name, answers: {}, pos: 0, createdAt: now, updatedAt: now, completedAt: null };
-      Object.assign(row, { name: b.name, answers: b.answers, pos: b.pos, updatedAt: now });
-      if (b.completed && !row.completedAt) row.completedAt = now;
+      let b: unknown;
+      try { b = await readJson(req); } catch { return send(res, 400, { error: 'Invalid request', detail: 'Body is not JSON' }); }
+      if (!validateSession(b)) return send(res, 400, { error: 'Invalid request', detail: ajv.errorsText(validateSession.errors) });
+      const s = b as SessionPut;
+      const existing = db.sessions.find(x => x.id === s.id);
+      if (existing && existing.clientId !== s.clientId) return send(res, 403, { error: 'This session belongs to someone else' });
+      const row: StoredSession = existing ?? { id: s.id, clientId: s.clientId, name: s.name, answers: {}, step: 0, createdAt: now, updatedAt: now, completedAt: null };
+      Object.assign(row, { name: s.name, answers: s.answers, step: s.step, updatedAt: now });
+      if (s.completed && !row.completedAt) row.completedAt = now;
       if (!existing) db.sessions.push(row);
       persist();
       return send(res, 200, { ok: true });
     }
 
-    if (method === 'POST' && path === '/api/feedback') {
-      const b = (await body(validators.feedback)) as FeedbackPost | null;
-      if (!b) return;
-      const id = randomUUID();
-      db.feedback.push({ id, ...b, createdAt: now });
-      persist();
-      return send(res, 201, { id });
-    }
-
-    if (method === 'POST' && path === '/api/mentor-requests') {
-      const b = (await body(validators.request)) as MentorRequestPost | null;
-      if (!b) return;
-      const id = randomUUID();
-      db.requests.push({ id, ...b, status: 'new', createdAt: now, updatedAt: now });
-      persist();
-      return send(res, 201, { id });
-    }
-
     if (path.startsWith('/api/admin/')) {
       if (!req.headers['x-auth']) return send(res, 401, { error: 'Not signed in' });
-      if (method === 'GET' && path === '/api/admin/sessions') return send(res, 200, db.sessions);
-      if (method === 'GET' && path === '/api/admin/feedback') return send(res, 200, db.feedback);
-      if (method === 'GET' && path === '/api/admin/requests') return send(res, 200, db.requests);
-      const m = /^\/api\/admin\/requests\/([^/]+)$/.exec(path);
-      if (method === 'PATCH' && m) {
-        const b = (await body(validators.status)) as { status: string } | null;
-        if (!b) return;
-        const r = db.requests.find(x => x.id === decodeURIComponent(m[1]));
-        if (!r) return send(res, 404, { error: 'Request not found' });
-        Object.assign(r, { status: b.status, updatedAt: now });
+      if (method === 'GET' && path === '/api/admin/sessions') {
+        return send(res, 200, db.sessions.map(({ clientId: _secret, ...row }) => row));
+      }
+      const m = /^\/api\/admin\/sessions\/([^/]+)$/.exec(path);
+      if (method === 'DELETE' && m) {
+        const id = decodeURIComponent(m[1]);
+        const before = db.sessions.length;
+        db.sessions = db.sessions.filter(x => x.id !== id);
+        if (db.sessions.length === before) return send(res, 404, { error: 'Not found' });
         persist();
         return send(res, 200, { ok: true });
       }

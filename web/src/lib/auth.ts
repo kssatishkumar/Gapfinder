@@ -4,8 +4,8 @@
 
 export type AuthConfig = { mode: 'cognito'; domain: string; clientId: string } | { mode: 'dev' } | { mode: 'none' };
 
-const TOKENS = 'mbq-admin-tokens';
-const PKCE = 'mbq-admin-pkce';
+const TOKENS = 'gapfinder-admin-tokens';
+const PKCE = 'gapfinder-admin-pkce';
 const redirectUri = () => location.origin + '/admin';
 
 interface Tokens { access: string; email: string | null; expiresAt: number }

@@ -14,5 +14,5 @@ new MbqStack(app, `MyBigQuest-${stage}`, {
   adminEmail,
   // Environment-agnostic on purpose: synth makes no AWS lookups, and the account/region
   // come from the AWS profile used at deploy time (AZs resolve via Fn::GetAZs).
-  description: `My Big Quest web app (${stage})`,
+  description: `GapFinder web app (${stage})`,
 });

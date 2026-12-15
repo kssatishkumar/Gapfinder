@@ -1,0 +1,85 @@
+/* GapFinder admin (/admin). Same design as the quiz: tokens come from site.css. */
+.ad { flex: 1; max-width: 1180px; width: 100%; margin: 0 auto; padding: 28px 32px 56px; display: flex; flex-direction: column; gap: 20px; }
+.ad-center { align-items: center; justify-content: center; }
+.ad h1 { margin: 0; font-size: 26px; }
+.ad h2 { margin: 0 0 12px; font-size: 18px; }
+.ad-muted { color: var(--gf-muted); font-size: 13.5px; font-weight: 400; margin: 0; }
+.ad-error { margin: 0; color: var(--gf-coral-dark); font-weight: 650; }
+.ad-card {
+  background: #fff; border: 1.5px solid var(--gf-card-line); border-radius: 14px; padding: 18px 20px;
+  box-shadow: 0 10px 22px -12px rgba(30,30,60,.35), 0 1px 2px rgba(0,0,0,.06);
+}
+.ad-signin { max-width: 460px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.ad-signin p { margin: 0; color: var(--gf-muted); }
+
+.ad-btn { font: inherit; font-weight: 600; font-size: 14px; border: 2px solid var(--gf-purple); background: #fff; color: var(--gf-purple); border-radius: 10px; padding: 7px 14px; cursor: pointer; }
+.ad-btn:disabled { opacity: .45; cursor: not-allowed; }
+.ad-primary { background: var(--gf-purple); color: #fff; }
+.ad-danger { border-color: var(--gf-coral-dark); color: var(--gf-coral-dark); }
+.ad-small { padding: 3px 10px; font-size: 13px; border-width: 1.5px; }
+.ad-wide { width: 100%; margin-top: 8px; }
+.ad-input { font: inherit; font-size: 14px; padding: 7px 10px; border: 2px solid #e2def3; border-radius: 10px; background: #fff; color: inherit; }
+.ad-input:focus { outline: none; border-color: var(--gf-purple); }
+
+.ad-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.ad-actions { display: flex; gap: 8px; }
+
+.ad-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.ad-stat { background: #fff; border: 1.5px solid var(--gf-card-line); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; }
+.ad-stat span { font-size: 13px; font-weight: 600; color: var(--gf-muted); }
+.ad-stat b { font-size: 26px; }
+.ad-night { background: var(--gf-night); border-color: var(--gf-night); color: #fff; }
+.ad-night span { color: #c9ccd6; }
+
+.ad-areas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ad-areas li { display: grid; grid-template-columns: minmax(160px, 260px) 1fr 90px; gap: 12px; align-items: center; font-size: 14px; }
+.ad-area-name { font-weight: 650; }
+.ad-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: #eeebf8; }
+.ad-counts { font-size: 13px; color: var(--gf-muted); text-align: right; }
+.ad-legend { margin: 12px 0 0; font-size: 13px; color: var(--gf-muted); display: flex; align-items: center; gap: 6px; }
+.ad-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 8px; }
+.ad-legend i:first-child { margin-left: 0; }
+/* Level colors, scoped to the admin page so they can't touch the quiz's own .strong/.partly/.missing. */
+.ad .strong { background: var(--gf-teal); } .ad .partly { background: var(--gf-amber); } .ad .missing { background: var(--gf-coral); }
+.ad-bar .strong, .ad-bar .partly, .ad-bar .missing { display: block; height: 100%; }
+
+.ad-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.ad-tools h2 { margin: 0 auto 0 0; }
+.ad-table-wrap { overflow-x: auto; }
+.ad-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ad-table th { text-align: left; font-size: 12.5px; color: var(--gf-muted); font-weight: 650; padding: 6px 10px; border-bottom: 1.5px solid var(--gf-card-line); }
+.ad-table td { padding: 8px 10px; border-bottom: 1px solid #f0eef7; vertical-align: middle; }
+.ad-name { font: inherit; font-weight: 700; color: var(--gf-ink); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.ad-name:hover { color: var(--gf-purple); text-decoration: underline; }
+.ad-done { color: var(--gf-teal-dark); font-weight: 650; }
+.ad-dots { display: inline-flex; gap: 5px; }
+.ad-dots i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.ad-dots i.none { background: #fff; border: 2px solid #d6d3e2; }
+.ad-row-actions { white-space: nowrap; text-align: right; }
+.ad-row-actions .ad-btn + .ad-btn { margin-left: 6px; }
+.ad-note { margin-top: 10px; }
+.ad-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Student detail panel */
+.ad-scrim { position: fixed; inset: 0; background: rgba(20,22,30,.35); z-index: 20; }
+.ad-panel { position: fixed; top: 0; right: 0; height: 100vh; width: min(560px, 100vw); background: #fff; z-index: 21; overflow-y: auto; box-shadow: -18px 0 40px -20px rgba(0,0,0,.45); }
+.ad-phead { padding: 20px 56px 14px 22px; position: relative; background: var(--gf-purple-soft); border-bottom: 2px solid var(--gf-purple-line); }
+.ad-phead h2 { margin: 0 0 4px; font-size: 22px; }
+.ad-phead h2:focus { outline: none; }
+.ad-close { position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #fff; font-size: 22px; cursor: pointer; }
+.ad-pbody { padding: 16px 22px 28px; display: grid; gap: 12px; }
+.ad-area { border-radius: 12px; border: 2px solid #e6e3f0; overflow: hidden; background: #fff; }
+.ad-area h3 { margin: 0; padding: 8px 12px; font-size: 15px; display: flex; flex-direction: column; }
+.ad-area h3 span { font-size: 12px; font-weight: 700; }
+.ad-area.strong h3 { background: var(--gf-teal); } .ad-area.partly h3 { background: var(--gf-amber); } .ad-area.missing h3 { background: var(--gf-coral); }
+.ad-area.none h3 { background: #f3f2f7; }
+.ad .ad-area.strong, .ad .ad-area.partly, .ad .ad-area.missing { background: #fff; }
+.ad-area ol { margin: 0; padding: 8px 12px 10px 30px; font-size: 13.5px; display: grid; gap: 6px; }
+.ad-q { display: block; color: var(--gf-muted); font-size: 12.5px; }
+
+@media (max-width: 720px) {
+  .ad { padding: 20px 16px 40px; }
+  .ad-stats { grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .ad-areas li { grid-template-columns: 1fr; gap: 4px; }
+  .ad-counts { text-align: left; }
+}

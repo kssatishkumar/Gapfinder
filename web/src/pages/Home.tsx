@@ -1,67 +1,98 @@
 import { Link } from 'react-router-dom';
-import { SHOW_MENTORS } from '../lib/features';
+import '../styles/home.css';
+import { AREAS } from '@mbq/shared';
+import { FLAT } from '@mbq/shared';
+import { savedState } from '../lib/gapfinderStore';
 
-const ALL_CARDS = [
-  { stat: '13 of 28', color: 'var(--color-accent-700)', text: 'said they don’t know where to start, what colleges want, or which activities count.',
-    title: 'GapFinder', body: 'Twelve questions for your stage of school, then possible connections and practical next steps.', to: '/gapfinder', cta: 'Try GapFinder' },
-  { stat: '26 of 28', color: 'var(--color-accent-2-700)', text: 'named a field they might want to work in, from medicine to law to marine biology.',
-    title: 'Mentors', body: 'Ask a working professional in that field how they got there.', to: '/mentors', cta: 'Meet the mentors' },
-  { stat: '8 of 28', color: 'var(--color-accent-700)', text: 'said not having enough time is what’s in the way.',
-    title: 'Tips', body: 'Short reads on what colleges look for, which activities are worth it, and planning your week.', to: '/tips', cta: 'Read the tips' },
+const STEPS = [
+  { n: '1', title: 'Answer 24 quick questions', body: 'About your classes, activities, helping others, reading and writing, teachers, study habits, plans, and paying for college.' },
+  { n: '2', title: 'See your gap map', body: 'Each area turns teal (strong), amber (partly there), or coral (missing), next to what colleges say they look for.' },
+  { n: '3', title: 'Make it green', body: 'Click any area for small steps to start this week, plus resources from colleges, experts, and college students.' },
 ];
-const CARDS = SHOW_MENTORS ? ALL_CARDS : ALL_CARDS.filter(c => c.to !== '/mentors');
+
+const SOURCES = ['UW', 'Stanford', 'Harvard', 'Yale', 'MIT', 'Washington OSPI', 'WSAC (College Bound)'];
 
 export function Home() {
+  const { state, name } = savedState();
+  const cta = state === 'done' ? 'See my results' : state === 'in-progress' ? 'Continue GapFinder' : 'Start GapFinder';
+
   return (
-    <main className="wrap page gap-88">
-      <section className="grid auto-340" style={{ gap: 56, alignItems: 'center' }}>
-        <div className="stack gap-22 mw-560" style={{ alignItems: 'flex-start' }}>
-          <span className="tag tag-accent-2" style={{ fontSize: 13, padding: '5px 14px' }}>For students in grades 6–12</span>
-          <h1 className="h-hero">Find what you might be missing in the things you already do.</h1>
-          <p className="lead" style={{ maxWidth: 500 }}>Get questions for your stage of school. Tell us what you do, what you want, and what gets in the way, then find a useful next step.</p>
-          <div className="row gap-10" style={{ marginTop: 6 }}>
-            <Link to="/gapfinder" className="btn btn-primary btn-lg">Start GapFinder</Link>
-            {SHOW_MENTORS ? <Link to="/mentors" className="btn btn-secondary btn-lg">Meet the mentors</Link>
-              : <Link to="/gapfinder?preview=1" className="btn btn-secondary btn-lg">See an example</Link>}
+    <main className="hm">
+      <section className="hm-hero">
+        <div className="hm-hero-text">
+          <span className="hm-pill">For students finishing middle school in Washington</span>
+          <h1>Find the gaps in your college prep while there’s still time to fix them.</h1>
+          <p className="hm-lead">
+            GapFinder compares what you do now with what colleges say they look for, then shows you the next small step for each area.
+            It takes about 5 minutes.
+          </p>
+          <div className="hm-cta">
+            <Link to="/gapfinder" className="hm-btn hm-primary">{cta}</Link>
+            {state !== 'none' && <span className="hm-saved">Welcome back{name ? `, ${name}` : ''}. Your answers are saved.</span>}
           </div>
-          <Link to="/school-review" className="example-link">School feedback preview</Link>
+          <p className="hm-note">This is not a test. There are no right or wrong answers, and no sign-up: just your first name.</p>
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="blob" style={{ right: 0, top: 10, width: 360, height: 360, background: 'var(--color-accent-2-200)' }} />
-          <div className="blob" style={{ left: '12%', bottom: 0, width: 120, height: 120, background: 'var(--color-accent-200)' }} />
-          <div className="card elev-md" style={{ left: '4%', top: 24, width: 270, background: 'var(--color-accent-100)', border: '2px solid var(--color-accent)', transform: 'rotate(-4deg)' }}>
-            <span className="tag tag-accent self-start">Gap</span>
-            <div className="card-title">Turn curiosity into inquiry</div>
-            <p className="card-body">You explore a topic often. What question would you test for yourself?</p>
+
+        {/* A small, static preview of the results diagram */}
+        <div className="hm-preview" aria-hidden="true">
+          <div className="hm-pv-row">
+            <div className="hm-pv-answer"><b>You · Activities</b><span>Arts · 5+ hrs/week · 2+ years</span></div>
+            <span className="hm-pv-wire teal" />
+            <div className="hm-pv-status strong"><b>✓ Strong</b><span>Activities you go deep in</span></div>
           </div>
-          <div className="card elev-sm" style={{ right: '2%', top: 178, width: 260, background: 'var(--color-neutral-100)', transform: 'rotate(3deg)' }}>
-            <span className="tag tag-accent-2 self-start">Your experience</span>
-            <div className="card-title">Learning beyond the classroom</div>
-            <p className="card-body">Your hobbies, work, and family responsibilities count.</p>
+          <div className="hm-pv-row">
+            <div className="hm-pv-answer"><b>You · Study habits</b><span>Night before · No set time</span></div>
+            <span className="hm-pv-wire amber" />
+            <div className="hm-pv-status partly"><b>◐ Partly there</b><span>A study routine</span></div>
           </div>
-          <div className="card elev-lg" style={{ left: '14%', top: 290, width: 280, background: 'var(--color-bg)' }}>
-            <div className="card-kicker" style={{ fontSize: 11, color: 'var(--color-accent-700)' }}>Your first step</div>
-            <div className="card-title" style={{ fontSize: 17 }}>Try one small experiment. Notice what surprises you.</div>
+          <div className="hm-pv-row">
+            <div className="hm-pv-answer"><b>You · Plans and future</b><span>No plan yet · No careers yet</span></div>
+            <span className="hm-pv-wire coral" />
+            <div className="hm-pv-status missing"><b>● Missing</b><span>Your plans for the future</span></div>
           </div>
+          <div className="hm-pv-week"><b>Start this week</b><span>Ask your counselor for your SchooLinks login and take the career interest survey.</span></div>
         </div>
       </section>
 
-      <section className="stack gap-28">
-        <div className="stack gap-8 mw-620">
-          <h2 style={{ margin: 0 }}>What 28 students told us</h2>
-          <p className="muted" style={{ margin: 0, fontSize: 16 }}>We asked middle and high schoolers what’s getting in the way of preparing for college. Each part of the site answers one of those.</p>
-        </div>
-        <div className="grid auto-280" style={{ gap: 20 }}>
-          {CARDS.map(c => (
-            <div key={c.title} className="card" style={{ padding: 26, gap: 14 }}>
-              <div className="stat" style={{ color: c.color }}>{c.stat}</div>
-              <p style={{ margin: 0, fontSize: 15 }}>{c.text}</p>
-              <div className="rule" />
-              <div className="card-title" style={{ fontSize: 20 }}>{c.title}</div>
-              <p className="card-body" style={{ fontSize: 14 }}>{c.body}</p>
-              <Link to={c.to} className="btn btn-ghost self-start" style={{ fontSize: 15 }}>{c.cta}</Link>
-            </div>
+      <section className="hm-section">
+        <h2>How it works</h2>
+        <ol className="hm-steps">
+          {STEPS.map(s => (
+            <li key={s.n} className="hm-card">
+              <span className="hm-num" aria-hidden="true">{s.n}</span>
+              <h3>{s.title}</h3>
+              <p>{s.body}</p>
+            </li>
           ))}
+        </ol>
+      </section>
+
+      <section className="hm-section">
+        <h2>The {AREAS.length} areas it checks</h2>
+        <ul className="hm-areas">
+          {AREAS.map(a => (
+            <li key={a.id} className="hm-card hm-area">
+              <span className="hm-kicker">{a.label}</span>
+              <b>{a.title}</b>
+              <span className="hm-look">{a.look}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="hm-section hm-trust">
+        <div className="hm-card">
+          <h3>Where the advice comes from</h3>
+          <p>Every note quotes a real college or Washington state page, and every resource is linked so you can check it:</p>
+          <p className="hm-sources">{SOURCES.join(' · ')}</p>
+          <p className="hm-muted">No invented statistics, and no guesses about your chances of getting in. Rules change every year, so talk with your counselor too.</p>
+        </div>
+        <div className="hm-card">
+          <h3>What we save</h3>
+          <p>There’s no account. We ask for your first name only, and save it with your {FLAT.length} answers so the GapFinder team
+            can see how students are doing and help. You can stop and come back later on the same device.
+            When you’re done, download your results as a PDF to share with family or your counselor.</p>
+          <Link to="/gapfinder" className="hm-btn hm-primary">{cta}</Link>
         </div>
       </section>
     </main>

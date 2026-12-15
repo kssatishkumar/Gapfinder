@@ -5,7 +5,7 @@ import {
   aws_dynamodb as ddb, aws_apigateway as apigw, aws_iam as iam, aws_cognito as cognito,
 } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
-import { sessionPutSchema, feedbackPostSchema, mentorRequestPostSchema, requestStatusSchema, type JsonSchema } from '@mbq/shared';
+import { sessionPutSchema, type JsonSchema } from '@mbq/shared';
 import * as T from './templates';
 
 /** [API Gateway response type, status, message] for errors API Gateway answers itself. */
@@ -30,7 +30,8 @@ export interface MbqStackProps extends StackProps {
  *                       └─ /api/*  → API Gateway ──(mapping templates)──→ DynamoDB
  *                                     └─ /api/admin/* requires a Cognito sign-in
  *
- * API Gateway validates each request body against the JSON schemas in shared/, then a mapping
+ * Students save their first name and quiz answers (PUT /api/sessions). Admins list and delete them.
+ * API Gateway validates each request body against the JSON schema in shared/, then a mapping
  * template turns it into a DynamoDB call (see lib/templates.ts).
  */
 export class MbqStack extends Stack {
@@ -41,18 +42,16 @@ export class MbqStack extends Stack {
     Tags.of(this).add('stage', props.stage);
 
     // ---------- data ----------
-    const table = (name: string) => new ddb.Table(this, name, {
+    // One item per student quiz: id, clientId (ownership secret), name, answers (JSON), step, times.
+    const sessions = new ddb.Table(this, 'GapFinderSessions', {
       partitionKey: { name: 'id', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: prod },
       deletionProtection: prod,
       removalPolicy: prod ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     });
-    const sessions = table('QuizSessions');
-    const feedback = table('Feedback');
-    const requests = table('MentorRequests');
 
-    // ---------- site bucket and CDN ----------
+    // ---------- site bucket ----------
     const site = new s3.Bucket(this, 'Site', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
@@ -74,8 +73,8 @@ export class MbqStack extends Stack {
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
       // No site URL in this text: the pool is created before CloudFront (CloudFront → API → authorizer → pool).
       userInvitation: {
-        emailSubject: 'Your My Big Quest admin account',
-        emailBody: `You've been added as an admin for My Big Quest (${props.stage}). Open the site's /admin page and sign in with your email address {username} and this temporary password: {####}`,
+        emailSubject: 'Your GapFinder admin account',
+        emailBody: `You've been added as an admin for GapFinder (${props.stage}). Open the site's /admin page and sign in with your email address {username} and this temporary password: {####}`,
       },
       removalPolicy: prod ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     });
@@ -86,7 +85,7 @@ export class MbqStack extends Stack {
     // ---------- API Gateway → DynamoDB ----------
     const api = new apigw.RestApi(this, 'Api', {
       restApiName: `my-big-quest-${props.stage}`,
-      description: 'My Big Quest API: request validation + direct DynamoDB integrations, no Lambda',
+      description: 'GapFinder API: request validation + direct DynamoDB integrations, no Lambda',
       cloudWatchRole: false,
       endpointTypes: [apigw.EndpointType.REGIONAL],
       deployOptions: { stageName: 'live', throttlingRateLimit: 20, throttlingBurstLimit: 40, metricsEnabled: true },
@@ -94,12 +93,12 @@ export class MbqStack extends Stack {
 
     // Changes only reach the live stage through a new API Gateway deployment, and CDK doesn't notice
     // edits to mapping templates, models or gateway responses. Hash them into the deployment's id so
-    // any change to them creates a new deployment. Request templates are functions of the table name,
-    // so hash what they render to (JSON.stringify would silently drop functions).
+    // any change creates a new deployment. Request templates are functions of the table name, so hash
+    // what they render to (JSON.stringify would silently drop functions).
     const templates = Object.entries(T).map(([k, v]) => [k, typeof v === 'function' ? v('TABLE') : v]);
     const BAD_BODY = '{"error": "Invalid request", "detail": "$util.escapeJavaScript($context.error.validationErrorString)"}';
     api.latestDeployment?.addToLogicalId(createHash('sha256')
-      .update(JSON.stringify([templates, sessionPutSchema, feedbackPostSchema, mentorRequestPostSchema, requestStatusSchema, BAD_BODY, GATEWAY_ERRORS]))
+      .update(JSON.stringify([templates, sessionPutSchema, BAD_BODY, GATEWAY_ERRORS]))
       .digest('hex'));
 
     // Consistent JSON errors for requests API Gateway rejects itself.
@@ -122,10 +121,8 @@ export class MbqStack extends Stack {
       return m;
     };
 
-    const role = new iam.Role(this, 'ApiDynamoRole', { assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'), description: 'Lets API Gateway write and read the app tables' });
-    role.addToPolicy(new iam.PolicyStatement({ actions: ['dynamodb:UpdateItem'], resources: [sessions.tableArn, requests.tableArn] }));
-    role.addToPolicy(new iam.PolicyStatement({ actions: ['dynamodb:PutItem'], resources: [feedback.tableArn, requests.tableArn] }));
-    role.addToPolicy(new iam.PolicyStatement({ actions: ['dynamodb:Scan'], resources: [sessions.tableArn, feedback.tableArn, requests.tableArn] }));
+    const role = new iam.Role(this, 'ApiDynamoRole', { assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'), description: 'Lets API Gateway save, list and delete GapFinder sessions' });
+    role.addToPolicy(new iam.PolicyStatement({ actions: ['dynamodb:UpdateItem', 'dynamodb:Scan', 'dynamodb:DeleteItem'], resources: [sessions.tableArn] }));
 
     const json = (status: string) => ({ statusCode: status, responseModels: { 'application/json': apigw.Model.EMPTY_MODEL } });
     const dynamo = (action: string, requestTemplate: string, ok: { status: string; template: string }, clientError = '{"error": "Invalid request"}') =>
@@ -147,16 +144,10 @@ export class MbqStack extends Stack {
 
     const apiRoot = api.root.addResource('api');
 
-    // Public: save quiz progress, send feedback, ask a mentor.
+    // Public: save a student's first name and answers as they go.
     apiRoot.addResource('sessions').addMethod('PUT',
-      dynamo('UpdateItem', T.sessionPutRequest(sessions.tableName), { status: '200', template: T.sessionPutOk }, T.sessionPutClientError),
+      dynamo('UpdateItem', T.sessionPutRequest(sessions.tableName), { status: '200', template: T.okResponse }, T.sessionPutClientError),
       { requestValidator: validator, requestModels: { 'application/json': model('SessionPut', sessionPutSchema) }, methodResponses: methodResponses('200') });
-    apiRoot.addResource('feedback').addMethod('POST',
-      dynamo('PutItem', T.feedbackPostRequest(feedback.tableName), { status: '201', template: T.createdResponse }),
-      { requestValidator: validator, requestModels: { 'application/json': model('FeedbackPost', feedbackPostSchema) }, methodResponses: methodResponses('201') });
-    apiRoot.addResource('mentor-requests').addMethod('POST',
-      dynamo('PutItem', T.mentorRequestPostRequest(requests.tableName), { status: '201', template: T.createdResponse }),
-      { requestValidator: validator, requestModels: { 'application/json': model('MentorRequestPost', mentorRequestPostSchema) }, methodResponses: methodResponses('201') });
 
     // Admin: needs a Cognito access token in the X-Auth header. (A custom header, because
     // CloudFront only forwards the Authorization header when it's part of the cache key.)
@@ -168,24 +159,22 @@ export class MbqStack extends Stack {
     const adminOnly: apigw.MethodOptions = {
       authorizer, authorizationType: apigw.AuthorizationType.COGNITO, authorizationScopes: ['openid'],
     };
-    const admin = apiRoot.addResource('admin');
-    const scan = (path: string, table: ddb.Table, template: string) =>
-      admin.addResource(path).addMethod('GET', dynamo('Scan', T.scanRequest(table.tableName), { status: '200', template }), { ...adminOnly, methodResponses: methodResponses('200') });
-    scan('sessions', sessions, T.sessionsScanResponse);
-    scan('feedback', feedback, T.feedbackScanResponse);
-    const adminRequests = scan('requests', requests, T.requestsScanResponse).resource;
-    adminRequests.addResource('{id}').addMethod('PATCH',
-      dynamo('UpdateItem', T.requestStatusRequest(requests.tableName), { status: '200', template: T.requestStatusOk }, T.requestStatusClientError),
-      { ...adminOnly, requestValidator: validator, requestParameters: { 'method.request.path.id': true },
-        requestModels: { 'application/json': model('RequestStatus', requestStatusSchema) }, methodResponses: methodResponses('200') });
+    const adminSessions = apiRoot.addResource('admin').addResource('sessions');
+    adminSessions.addMethod('GET',
+      dynamo('Scan', T.scanRequest(sessions.tableName), { status: '200', template: T.sessionsScanResponse }),
+      { ...adminOnly, methodResponses: methodResponses('200') });
+    adminSessions.addResource('{id}').addMethod('DELETE',
+      dynamo('DeleteItem', T.sessionDeleteRequest(sessions.tableName), { status: '200', template: T.okResponse }, T.sessionDeleteClientError),
+      { ...adminOnly, requestParameters: { 'method.request.path.id': true }, methodResponses: methodResponses('200') });
 
     // ---------- CloudFront ----------
-    // Send app routes like /mentors to index.html; leave files (with a dot) alone.
+    // Send app routes like /gapfinder to index.html; leave files (with a dot) alone.
+    // /snapshot.html was a real file in an earlier version, so it goes to the app too, which redirects it.
     const spaRewrite = new cf.Function(this, 'SpaRewrite', {
       runtime: cf.FunctionRuntime.JS_2_0,
       code: cf.FunctionCode.fromInline(`function handler(event) {
   var r = event.request;
-  if (r.uri.indexOf('.') === -1) r.uri = '/index.html';
+  if (r.uri.indexOf('.') === -1 || r.uri === '/snapshot.html') r.uri = '/index.html';
   return r;
 }`),
     });
@@ -242,6 +231,7 @@ export class MbqStack extends Stack {
     new CfnOutput(this, 'AdminUrl', { value: `${siteUrl}/admin` });
     new CfnOutput(this, 'SiteBucket', { value: site.bucketName });
     new CfnOutput(this, 'DistributionId', { value: distribution.distributionId });
+    new CfnOutput(this, 'SessionsTable', { value: sessions.tableName });
     new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId, description: 'Add admins here (Cognito console). Everyone in this pool is an admin.' });
     new CfnOutput(this, 'UserPoolClientId', { value: client.userPoolClientId });
     new CfnOutput(this, 'CognitoDomain', { value: domain.baseUrl() });

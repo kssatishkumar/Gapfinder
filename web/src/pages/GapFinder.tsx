@@ -1,362 +1,414 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { PATHWAY_AREAS as PATTERN_AREAS, COLLEGE_SOURCES, STUDENT_RESEARCH, PATHWAY_EXAMPLES as EXAMPLE_PROFILES, findInsights, fullPlanCode, insightPathCode, choicesMap, choicesMapCode, goalWhatIfCode, planStory, questionsFor, pathwayFor, isPathwayComplete, NAME_MAX, QUESTION_COUNT, TEXT_MAX, RATINGS, type Answers, type Insight, type Question } from '@mbq/shared';
-import { useQuiz } from '../lib/quizState';
-import { clientId } from '../lib/storage';
-import { SHOW_MENTORS } from '../lib/features';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
+import '../styles/gapfinder.css';
+import {
+  AREAS, RESOURCES, NAME_MAX, BADGE, COLOR, FLAT, bestAnswer, edgesFor, evaluate, hasAnswer, improveTips, isComplete, pick,
+  type Answers, type Card,
+} from '@mbq/shared';
+import { loadSaved, save, startFresh } from '../lib/gapfinderStore';
 import { api } from '../lib/api';
-import { Icon } from '../components/Icon';
-import { Mermaid } from '../components/Mermaid';
-import { DiagnosticMock } from './DiagnosticMock';
-import { useNarrow } from '../lib/useNarrow';
-import { BeforeAfterCard, KindSections, Scenarios } from '../components/PlanStory';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 
-type Quiz = ReturnType<typeof useQuiz>;
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 export function GapFinder() {
-  const [params] = useSearchParams();
-  return params.get('preview') === '1' ? <DiagnosticMock /> : <LiveGapFinder />;
-}
+  const [saved] = useState(loadSaved);
+  const [ids, setIds] = useState({ sessionId: saved.sessionId, clientId: saved.clientId });
+  const [name, setName] = useState(saved.name);
+  const [answers, setAnswers] = useState<Answers>(saved.answers);
+  const [showResults, setShowResults] = useState(saved.showResults);
+  const [step, setStep] = useState(saved.step);
+  const [retakeArea, setRetakeArea] = useState<number | null>(null);
+  const [openArea, setOpenArea] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
 
-function LiveGapFinder() {
-  const quiz = useQuiz();
-  const [fb, setFb] = useState<null | 'form' | 'sent'>(null);
+  // Keep a copy on this device right away...
+  useEffect(() => { save({ ...ids, name, answers, step, showResults }); }, [ids, name, answers, step, showResults]);
 
-  // Keep the view at the top between screens.
-  useEffect(() => { window.scrollTo(0, 0); }, [quiz.started, quiz.pos, quiz.done, fb]);
-
-  const answer = (q: Question, id: string) => quiz.update(p => ({ answers: { ...p.answers, [q.id]: id } }));
-  const setPos = (i: number) => { setFb(null); quiz.update({ pos: i, started: true }); };
-  const restart = () => { setFb(null); quiz.reset(); };
-
-  let body;
-  // Older saved progress has no name: ask for it before carrying on.
-  if (!quiz.started || !quiz.name.trim()) body = <Intro quiz={quiz} onRestart={restart} />;
-  else if (!quiz.done) body = <QuizPaged quiz={quiz} onAnswer={answer} />;
-  else if (fb === 'form') body = <FeedbackForm quiz={quiz} onClose={() => setFb(null)} onSent={() => setFb('sent')} />;
-  else if (fb === 'sent') body = <FeedbackSent onClose={() => setFb(null)} onRestart={restart} />;
-  else body = <Results name={quiz.name.trim()} answers={quiz.answers} onFeedback={() => setFb('form')} onEdit={() => setPos(0)} onRestart={restart} />;
-
-  return <main className="wrap stack gap-28" style={{ paddingTop: 4, paddingBottom: 56 }}>{body}</main>;
-}
-
-function Intro({ quiz, onRestart }: { quiz: Quiz; onRestart: () => void }) {
-  const hasProgress = quiz.pos > 0;
-  const [tried, setTried] = useState(false);
-  const hasName = !!quiz.name.trim();
-  const start = (e: FormEvent) => {
-    e.preventDefault();
-    if (!hasName) { setTried(true); document.getElementById('quiz-name')?.focus(); return; }
-    quiz.update(p => ({ name: p.name.trim(), started: true }));
-  };
-  return (
-    <section className="grid auto-380" style={{ gap: 48, paddingTop: 20 }}>
-      <div className="stack gap-22 mw-600">
-        <span className="tag tag-accent-2 self-start" style={{ fontSize: 13, padding: '5px 14px' }}>For students in grades 6–12</span>
-        <h1 style={{ margin: 0, fontSize: 'clamp(40px,7vw,58px)' }}>GapFinder</h1>
-        <p className="lead">Start with what you do and what you want. Get questions for your stage of school, then find a next step that fits your interests and your life.</p>
-        <ol className="steps">
-          <li><span className="num" style={{ background: 'var(--color-accent)' }}>1</span><span>Choose your grade. Grades 6–8 explore interests; grades 9–12 connect interests with skills, careers, and college plans.</span></li>
-          <li><span className="num" style={{ background: 'var(--color-accent-2)' }}>2</span><span>Discover up to three possible blind spots, with the answers behind each one.</span></li>
-        </ol>
-        <div className="row gap-8"><span className="tag tag-neutral">{QUESTION_COUNT} questions</span><span className="tag tag-neutral">About 4 minutes</span><span className="tag tag-neutral">No sign-up</span></div>
-        <form className="stack gap-14" style={{ marginTop: 4 }} onSubmit={start} noValidate>
-          <div className="field mw-560">
-            <label htmlFor="quiz-name">Your name</label>
-            <input id="quiz-name" className="input" value={quiz.name} maxLength={NAME_MAX} autoComplete="given-name" placeholder="First name is fine"
-              aria-invalid={tried && !hasName} aria-describedby={tried && !hasName ? 'quiz-name-err' : undefined}
-              onChange={e => { const v = e.target.value; quiz.update({ name: v }); }} style={{ minHeight: 52, fontSize: 16 }} />
-            {tried && !hasName && <span id="quiz-name-err" className="small" style={{ color: 'var(--color-accent-800)', fontWeight: 600 }}>Enter your name to start.</span>}
-          </div>
-          <div className="row gap-10">
-            <button type="submit" className="btn btn-primary btn-lg">{hasProgress ? 'Continue where I left off' : 'Find my patterns'}</button>
-            {hasProgress && <button type="button" className="btn btn-ghost" style={{ fontSize: 16 }} onClick={onRestart}>Start over</button>}
-          </div>
-        </form>
-        <Link to="/gapfinder?preview=1" className="example-link">See example results</Link>
-        <p className="tiny muted" style={{ margin: 0 }}>We save your name and answers to improve GapFinder. Your progress is also kept on this device.</p>
-      </div>
-      <div className="stack gap-16">
-        <div className="pattern-intro-art">
-          <span className="eyebrow">A closer look at your experiences</span>
-          <h2>There’s more to your story<br />than a checklist.</h2>
-          <div className="connection-map" aria-hidden="true"><span>What you notice</span><i /><span>What you try</span><i /><span>What changes</span></div>
-          <p>You may already have the experience. The opportunity is noticing what connects it all.</p>
-        </div>
-        <div className="card source-intro">
-          <span className="eyebrow">Built around student research</span>
-          {(['interests', 'access', 'exposure'] as const).map(key => <a key={key} href={STUDENT_RESEARCH[key].url} target="_blank" rel="noopener noreferrer"><strong>{key === 'access' ? 'Access' : key === 'exposure' ? 'Direction' : 'Interests'}</strong><span>{STUDENT_RESEARCH[key].theme}</span></a>)}
-          <p className="source-note">The research guides our questions. Each suggestion is a possible interpretation of your answers, not a validated admissions score.</p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function TextInput({ q, answers, update }: { q: Question; answers: Answers; update: Quiz['update'] }) {
-  if (!q.text) return null;
-  return (
-    <div className="field">
-      <label htmlFor={'text-' + q.id}>{q.text.label} (optional)</label>
-      <input id={'text-' + q.id} className="input" value={answers[q.id + '_text'] || ''} maxLength={TEXT_MAX} placeholder={q.text.ph}
-        onChange={e => { const v = e.target.value; update(p => ({ answers: { ...p.answers, [q.id + '_text']: v } })); }}
-        style={{ minHeight: 52, fontSize: 16 }} />
-    </div>
-  );
-}
-
-function QuizPaged({ quiz, onAnswer }: { quiz: Quiz; onAnswer: (q: Question, id: string) => void }) {
-  const q = quiz.questions[quiz.pos];
-  const count = quiz.questions.length;
-  const prev = () => quiz.update(p => (p.pos === 0 ? { started: false } : { pos: p.pos - 1 }));
-  return (
-    <section className="stack gap-22 mw-640">
-      <div className="row gap-10">
-        <button className="btn btn-ghost btn-back" onClick={prev}><Icon name="back" />Back</button>
-        <span className="ml-auto small muted">{pathwayFor(quiz.answers) === 'middle' ? 'Middle school' : pathwayFor(quiz.answers) === 'high' ? 'High school' : 'Choose your path'} · Question {quiz.pos + 1}{pathwayFor(quiz.answers) ? ` of ${count}` : ''}</span>
-      </div>
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={count} aria-valuenow={quiz.pos}><div style={{ width: Math.round(quiz.pos / count * 100) + '%' }} /></div>
-      <div className="stack gap-10">
-        <span className="eyebrow">{q.section}</span>
-        <h2 className="h-q">{q.title}</h2>
-        {q.help && <p className="muted" style={{ margin: 0, fontSize: 15 }}>{q.help}</p>}
-      </div>
-      {q.source && <details className="prompt-source"><summary>Research behind this question</summary><p>{COLLEGE_SOURCES[q.source].theme} <a href={COLLEGE_SOURCES[q.source].url} target="_blank" rel="noopener noreferrer">Read the source</a>. This question and its choices were written for GapFinder.</p></details>}
-      <p className="muted question-hint">Pick the closest fit. There isn’t a “best” option, and you can change your answers.</p>
-      <TextInput q={q} answers={quiz.answers} update={quiz.update} />
-      <div className="stack gap-10">
-        {q.options.map(o => (
-          <button key={o.id} className="opt" aria-pressed={quiz.answers[q.id] === o.id} onClick={() => onAnswer(q, o.id)}>
-            <span className="opt-check">{quiz.answers[q.id] === o.id && <Icon name="check" size={14} />}</span>
-            <span className="opt-label">{o.label}</span>
-          </button>
-        ))}
-      </div>
-      <button className="btn btn-primary btn-lg self-start" disabled={!quiz.answers[q.id]} onClick={() => quiz.update({ pos: quiz.pos + 1 })}>{quiz.pos === count - 1 && q.id !== 'grade' ? 'See my next steps' : 'Continue'}</button>
-    </section>
-  );
-}
-
-function ResultsPreview() {
-  const [params] = useSearchParams();
-  const [profile, setProfile] = useState(params.get('stage') === 'high' ? 2 : 0);
-  const [questions, setQuestions] = useState(false);
-  const example = EXAMPLE_PROFILES[profile];
-  const QUESTIONS = questionsFor(example.answers);
-  return <main className="wrap stack gap-28" style={{ paddingBottom: 64 }}>
-    <section className="preview-strip">
-      <div><span className="eyebrow">Interactive mock · sample answers</span><p>Two school stages. A next step for your goal.</p></div>
-      <div className="row gap-8">{EXAMPLE_PROFILES.map((p, i) => <button key={p.name} className="filter" aria-pressed={profile === i} onClick={() => setProfile(i)}>{p.name}</button>)}</div>
-      <span className="sample-detail">{example.detail} · Nothing in this preview is saved.</span>
-      <div className="row gap-8"><button className="filter" aria-pressed={questions} onClick={() => setQuestions(true)}>Review the questions</button><button className="filter" aria-pressed={!questions} onClick={() => setQuestions(false)}>See sample results</button></div>
-    </section>
-    {questions ? <section className="stack gap-22"><div className="stack gap-10"><h1 className="h-page">{pathwayFor(example.answers) === 'middle' ? 'Middle school: room to explore.' : 'High school: direction and next steps.'}</h1><p className="lead">{QUESTIONS.length} practical questions about interests, goals, experience, and what gets in the way. Switch profiles to review the other path.</p></div><div className="grid auto-380" style={{ gap: 22 }}>{QUESTIONS.map((q, i) => <article key={q.id} className="insight-card"><span className="eyebrow">Question {i + 1} · {q.section}</span><h2 style={{ fontSize: 24 }}>{q.title}</h2>{q.help && <p className="muted">{q.help}</p>}<ul className="question-options">{q.options.map(o => <li key={o.id}>{o.label}</li>)}</ul>{q.source && <a className="source-note" href={COLLEGE_SOURCES[q.source].url} target="_blank" rel="noopener noreferrer">Research: {COLLEGE_SOURCES[q.source].name}</a>}</article>)}</div><button className="btn btn-primary btn-lg self-start" onClick={() => { setQuestions(false); window.scrollTo(0, 0); }}>See sample results</button></section> : <Results name="Sample student" answers={example.answers} preview onFeedback={() => {}} onEdit={() => {}} onRestart={() => {}} />}
-  </main>;
-}
-
-type Tab = 'gaps' | 'plan' | 'map' | 'change' | 'choices';
-const TABS: { id: Tab; label: (n: number) => string }[] = [
-  { id: 'gaps', label: n => `Your gaps (${n})` },
-  { id: 'plan', label: () => 'How to close them' },
-  { id: 'map', label: () => 'Full plan' },
-  { id: 'change', label: () => 'Before & after' },
-  { id: 'choices', label: () => 'Choices & what if' },
-];
-const num = (i: number) => String(i + 1).padStart(2, '0');
-
-/** Results split into what the gaps are and how to close them. Follows the WAI-ARIA tabs pattern (arrow keys move between tabs). */
-/** Every answer, which ones point to a gap, and what would change if an answer or the goal were different. */
-function ChoicesWhatIf({ answers, narrow, show = true }: { answers: Answers; narrow: boolean; show?: boolean }) {
-  const map = choicesMap(answers);
-  if (!map) return null;
-  return <>
-    <p className="lead" style={{ margin: 0 }}>All your answers in one place. {narrow ? 'Answers marked ● are' : 'The darker boxes are'} behind a gap. “What if” shows what one different answer would change. It’s a way to think things through, not a score.</p>
-    <article className="insight-card">
-      <div className="row gap-10"><span className="tag tag-accent-2">Your choices</span><span className="insight-index ml-auto">{map.gaps.length ? `${map.gaps.length} possible ${map.gaps.length === 1 ? 'gap' : 'gaps'}` : 'No clear gap'}</span></div>
-      <h2>What you told us, and what if</h2>
-      {show && <Mermaid code={choicesMapCode(map, { compact: narrow })} minHeight={narrow ? 700 : 600} />}
-    </article>
-    <article className="insight-card">
-      <div className="row gap-10"><span className="tag tag-accent">What if</span></div>
-      <h2>What if your goal changed?</h2>
-      <p>Your other answers stay the same. Each goal brings up different things to work on.</p>
-      {show && <Mermaid code={goalWhatIfCode(map, { compact: narrow })} minHeight={300} />}
-    </article>
-  </>;
-}
-
-/** Your plan before and after the suggested steps, the parts that stay, get help, change or are new, and scenarios. */
-function BeforeAfter({ answers, narrow, show }: { answers: Answers; narrow: boolean; show: boolean }) {
-  const story = planStory(answers);
-  if (!story) return null;
-  return <>
-    <p className="lead" style={{ margin: 0 }}>What your plan could look like if the steps work. Most of it stays as it is. <Link to="/how-plans-change">See how plans change for other students</Link>.</p>
-    <BeforeAfterCard story={story} narrow={narrow} show={show} />
-    <KindSections story={story} />
-    <Scenarios story={story} narrow={narrow} id="your-scenario" show={show} />
-  </>;
-}
-
-function GapTabs({ answers, insights, middleSchool, narrow }: { answers: Answers; insights: Insight[]; middleSchool: boolean; narrow: boolean }) {
-  const [tab, setTab] = useState<Tab>('gaps');
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ gaps: null, plan: null, map: null, change: null, choices: null });
-  const select = (t: Tab, focus = false) => { setTab(t); if (focus) tabRefs.current[t]?.focus(); };
-  const onKey = (e: KeyboardEvent) => {
-    const i = TABS.findIndex(t => t.id === tab);
-    const next = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    select(TABS[next].id, true);
-  };
-  // "How to close this gap" opens the plan tab at that gap. It scrolls once the diagrams above it have drawn,
-  // so they don't push it down afterwards (or after a short wait, if a diagram never draws).
-  const [target, setTarget] = useState<string | null>(null);
-  const [drawn, setDrawn] = useState(0);
-  const before = target ? insights.findIndex(i => i.id === target) : -1;
-  useEffect(() => { if (tab !== 'plan') setDrawn(0); }, [tab]);
+  // ...and save to the server shortly after each change (one request per pause, not per click).
+  const completed = isComplete(answers);
   useEffect(() => {
-    if (tab !== 'plan' || !target) return;
-    const go = () => { document.getElementById('close-' + target)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTarget(null); };
-    if (drawn > before) { go(); return; }
-    const wait = setTimeout(go, 1500);
-    return () => clearTimeout(wait);
-  }, [tab, target, drawn, before]);
+    if (!name) return;
+    setSaveStatus('saving');
+    let cancelled = false;
+    const t = setTimeout(() => {
+      api.saveSession({ id: ids.sessionId, clientId: ids.clientId, name, answers, step, completed })
+        .then(() => { if (!cancelled) setSaveStatus('saved'); })
+        .catch(() => { if (!cancelled) setSaveStatus('error'); });
+    }, 700);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [ids, name, answers, step, completed]);
 
-  return <div className="stack gap-22">
-    <div className="result-tabs" role="tablist" aria-label="Your results" onKeyDown={onKey}>
-      {TABS.map(t => <button key={t.id} ref={el => { tabRefs.current[t.id] = el; }} role="tab" id={'tab-' + t.id} aria-controls={'panel-' + t.id} aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} className="result-tab" onClick={() => select(t.id)}>{t.label(insights.length)}</button>)}
-    </div>
+  const cards = useMemo(() => (showResults ? evaluate(answers) : []), [answers, showResults]);
 
-    <div role="tabpanel" id="panel-gaps" aria-labelledby="tab-gaps" hidden={tab !== 'gaps'} className="stack gap-22">
-      {insights.map((insight, index) => <article key={insight.id} className="insight-card">
-        <div className="row gap-10"><span className="tag tag-accent-2">Possible gap for your goal</span><span className="insight-index ml-auto">{num(index)}</span></div>
-        <h2>{insight.title}</h2>
-        <p className="insight-observation">{insight.observation}</p>
-        <div className="insight-why"><span className="eyebrow">The connection</span><p>{insight.why}</p></div>
-        <details className="evidence"><summary>See the {insight.evidence.length} answers behind this</summary><div className="stack gap-14">{insight.evidence.map(e => <div key={e.question}><p className="evidence-question">{e.question}</p><p className="evidence-answer">{e.answer}</p></div>)}</div></details>
-        <button className="btn btn-secondary btn-md self-start" onClick={() => { setTarget(insight.id); select('plan'); }}>How to close this gap</button>
-      </article>)}
-    </div>
+  const closeDrawer = useCallback(() => setOpenArea(null), []);
+  const finishQuiz = () => {
+    setRetakeArea(null);
+    setShowResults(true);
+    window.scrollTo(0, 0);
+  };
+  const [asking, setAsking] = useState<{ title: string; message: string } | null>(null);
+  const restart = () => {
+    setAsking(null);
+    const s = startFresh();
+    setIds({ sessionId: s.sessionId, clientId: s.clientId });
+    setName(''); setAnswers({}); setStep(0); setRetakeArea(null); setShowResults(false); setSaveStatus('idle');
+    window.scrollTo(0, 0);
+  };
+  const retake = (areaId: string) => {
+    const idx = AREAS.findIndex(a => a.id === areaId);
+    setOpenArea(null);
+    setRetakeArea(idx);
+    setStep(FLAT.findIndex(f => f.areaIndex === idx));
+    setShowResults(false);
+    window.scrollTo(0, 0);
+  };
 
-    <div role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'} className="stack gap-22">
-      <p className="lead" style={{ margin: 0 }}>{insights.length === 1 ? 'One thing to try. ' : `${insights.length} things to try. Start with whichever fits your week. `}{middleSchool ? 'Small experiments count.' : 'You don’t need to do them all at once.'}</p>
-      {insights.map((insight, index) => <article key={insight.id} id={'close-' + insight.id} className="insight-card" style={{ scrollMarginTop: 16 }}>
-        <div className="row gap-10"><span className="tag tag-accent">How to close this gap</span><span className="insight-index ml-auto">{num(index)}</span></div>
-        <h2>{insight.title}</h2>
-        {tab === 'plan' && <Mermaid code={insightPathCode(insight, { compact: narrow })} minHeight={narrow ? 300 : 120} onDone={() => setDrawn(n => n + 1)} />}
-        <div className="insight-step"><span className="eyebrow">{middleSchool ? 'One small thing to try' : 'Try this next'}</span><p>{insight.step}</p></div>
-        <details className="prompt-source"><summary>Research behind this suggestion</summary><p>{insight.sourceContext}</p><a href={COLLEGE_SOURCES[insight.source].url} target="_blank" rel="noopener noreferrer">Read the research source</a></details>
-      </article>)}
-    </div>
+  if (!name) return <div className="gf"><NameStep onStart={n => { setName(n); window.scrollTo(0, 0); }} /></div>;
 
-    <div role="tabpanel" id="panel-map" aria-labelledby="tab-map" hidden={tab !== 'map'} className="stack gap-22">
-      <p className="lead" style={{ margin: 0 }}>The whole plan on one page: one gap at a time, then look back. {middleSchool ? 'Go at your own pace.' : 'Move on when a step feels done, not on a deadline.'}</p>
-      <article className="insight-card">
-        <div className="row gap-10"><span className="tag tag-accent">Your full plan</span><span className="insight-index ml-auto">{insights.length} {insights.length === 1 ? 'step' : 'steps'}</span></div>
-        {tab === 'map' && <Mermaid code={fullPlanCode(insights, { compact: narrow, middleSchool })} minHeight={220 + insights.length * (narrow ? 230 : 120)} />}
-        <button className="btn btn-secondary btn-md self-start" onClick={() => select('plan')}>See each step in detail</button>
-      </article>
+  return (
+    <div className="gf">
+      {showResults ? (
+        <Results name={name} cards={cards} saveStatus={saveStatus} onOpen={setOpenArea}
+          onRestart={() => setAsking({ title: 'Start a new quiz?', message: 'This clears your answers from this device. Your saved results stay with the GapFinder team.' })} />
+      ) : (
+        <Quiz
+          name={name}
+          answers={answers}
+          step={step}
+          retakeArea={retakeArea}
+          saveStatus={saveStatus}
+          onPick={(key, a) => setAnswers(prev => ({ ...prev, [key]: a }))}
+          onBack={() => setStep(s => Math.max(0, s - 1))}
+          onNext={() => setStep(s => s + 1)}
+          onFinish={finishQuiz}
+          onNotMe={() => setAsking({ title: `Not ${name}?`, message: `This starts a new quiz on this device. ${name}’s saved answers stay with the GapFinder team.` })}
+        />
+      )}
+      {asking && <ConfirmDialog {...asking} confirmLabel="Start a new quiz" onConfirm={restart} onCancel={() => setAsking(null)} />}
+      {showResults && openArea && (
+        <Drawer card={cards.find(c => c.area.id === openArea)!} onClose={closeDrawer} onRetake={retake} />
+      )}
     </div>
-
-    <div role="tabpanel" id="panel-change" aria-labelledby="tab-change" hidden={tab !== 'change'} className="stack gap-36">
-      <BeforeAfter answers={answers} narrow={narrow} show={tab === 'change'} />
-    </div>
-
-    <div role="tabpanel" id="panel-choices" aria-labelledby="tab-choices" hidden={tab !== 'choices'} className="stack gap-22">
-      <ChoicesWhatIf answers={answers} narrow={narrow} show={tab === 'choices'} />
-    </div>
-  </div>;
+  );
 }
 
-function Results({ name, answers, onFeedback, onEdit, onRestart, preview = false }: { name: string; answers: Answers; onFeedback: () => void; onEdit: () => void; onRestart: () => void; preview?: boolean }) {
-  const complete = isPathwayComplete(answers);
-  const insights = complete ? findInsights(answers) : [];
-  const narrow = useNarrow();
-  const middleSchool = Number(answers.grade) < 9;
-  const prefix = middleSchool ? 'm' : 'h';
-  const goal = questionsFor(answers).find(q => q.id === `${prefix}_goal`)?.options.find(o => o.id === answers[`${prefix}_goal`])?.label;
-  const focus = answers[`${prefix}_activity_text`] || questionsFor(answers).find(q => q.id === `${prefix}_activity`)?.options.find(o => o.id === answers[`${prefix}_activity`])?.label;
-  return <>
-    <section className="results-heading">
-      <div className="stack gap-14">
-        <span className="eyebrow">{middleSchool ? 'Middle school · exploration' : 'High school · direction'} · {preview ? 'Sample results' : `${name}’s next steps`}</span>
-        <h1>{!complete ? 'A little more context first.' : insights.length ? 'A next step that fits you.' : 'Keep following your interests.'}</h1>
-        <p>{!complete ? 'Finish the remaining questions so we can connect your answers.' : insights.length ? 'We connected what you do, what you want, and what gets in the way.' : 'Your answers don’t point to a clear gap for your goal right now. You can keep exploring and check in as your goals change.'}</p>
-        {complete && <div className="goal-summary"><span><strong>Your focus</strong>{focus}</span><span><strong>You want</strong>{goal}</span></div>}
-      </div>
-      <div className="results-count"><span>{insights.length.toString().padStart(2, '0')}</span><p>possible {insights.length === 1 ? 'gap' : 'gaps'}<br />for your goal</p></div>
-    </section>
-    <div className="results-layout">
-      <div className="stack gap-22">
-        {insights.length > 0 ? <GapTabs answers={answers} insights={insights} middleSchool={middleSchool} narrow={narrow} /> : complete && <div className="stack gap-22"><ChoicesWhatIf answers={answers} narrow={narrow} /></div>}
-        {!insights.length && complete && <article className="insight-card"><span className="eyebrow">Keep exploring</span><h2>A useful question to take with you</h2><p>Which recent experience changed what you did next? Try talking it through with someone who knows you. You don’t need to invent a problem or add an activity.</p></article>}
-        {preview ? <div className="row gap-10"><Link className="btn btn-primary btn-lg" to="/gapfinder">Try it with my own answers</Link><Link className="btn btn-ghost" to="/">Back to home</Link></div> : <>
-          <section className="band" style={{ background: 'var(--color-accent-100)' }}><div className="stack gap-8" style={{ flex: 1 }}><h3 style={{ margin: 0 }}>Does this sound like you?</h3><p style={{ margin: 0 }}>Tell us if a connection helped or missed the mark.</p></div><button className="btn btn-primary" onClick={onFeedback}>Give feedback</button></section>
-          <div className="row gap-10"><button className="btn btn-secondary btn-md" onClick={onEdit}>Change my answers</button><button className="btn btn-ghost" onClick={onRestart}>Start over</button>{SHOW_MENTORS && <Link to="/mentors?from=results" className="btn btn-ghost">Talk to a mentor</Link>}</div>
-        </>}
-      </div>
-      <aside className="results-aside stack gap-22">
-        <section><span className="eyebrow">A reflection, not a rating</span><h3>You’re more than your answers.</h3><p>These are possible patterns from several answers together. They aren’t college requirements, an admissions score, or a judgment of your potential.</p><p>{middleSchool ? 'In middle school, this is about trying things and noticing what you enjoy. There’s no need to build a college résumé now.' : 'Choose one useful idea. You don’t need to act on every suggestion.'}</p></section>
-        <section><span className="eyebrow">Research behind the questions</span><div className="source-links">{(['interests', 'access', 'exposure'] as const).map(key => <a key={key} href={STUDENT_RESEARCH[key].url} target="_blank" rel="noopener noreferrer">{STUDENT_RESEARCH[key].name}<span>Student goals, access, and guidance</span></a>)}</div><p className="source-note">The findings guide what we ask. They don’t establish what every student wants or validate our gap rules.</p></section>
-      </aside>
-    </div>
-  </>;
-}
-
-function FeedbackForm({ quiz, onClose, onSent }: { quiz: Quiz; onClose: () => void; onSent: () => void }) {
-  const [rating, setRating] = useState<(typeof RATINGS)[number] | null>(null);
-  const [useful, setUseful] = useState<string | null>(null);
-  const [wrong, setWrong] = useState('');
-  const [wish, setWish] = useState('');
-  const [busy, setBusy] = useState(false);
+/* ===================== NAME ===================== */
+function NameStep({ onStart }: { onStart: (name: string) => void }) {
+  const [value, setValue] = useState('');
   const [error, setError] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const n = value.trim().replace(/\s+/g, ' ');
+    if (!n) { setError('Please type your first name.'); return; }
+    if (/[@\d]/.test(n)) { setError('Just your first name, please: no email or numbers.'); return; }
+    onStart(n);
+  };
+  return (
+    <section className="gf-quiz">
+      <form className="gf-qcard" onSubmit={submit} noValidate>
+        <p className="gf-qprog">Before you start</p>
+        <h1 className="gf-qtext">What’s your first name?</h1>
+        <label className="gf-label" htmlFor="gf-name">First name only</label>
+        <input id="gf-name" className="gf-input" value={value} autoComplete="given-name" autoFocus maxLength={NAME_MAX}
+          aria-invalid={!!error} aria-describedby="gf-name-help gf-name-error"
+          onChange={e => { setValue(e.target.value); setError(''); }} />
+        <p id="gf-name-error" className="gf-error" role="alert">{error}</p>
+        <div className="gf-qnav gf-qnav-end">
+          <button type="submit" className="gf-btn gf-primary">Start the quiz</button>
+        </div>
+        <p id="gf-name-help" className="gf-qnote">
+          We save your first name and your answers so the GapFinder team can see how students are doing and help.
+          Please don’t type your last name, email, or anything else about you.
+        </p>
+      </form>
+    </section>
+  );
+}
 
-  const send = async () => {
-    if (!rating) return;
-    setBusy(true); setError('');
+const SAVE_TEXT: Record<SaveStatus, string> = {
+  idle: '', saving: 'Saving…', saved: 'Saved',
+  error: 'Couldn’t save to the server. Your answers are still on this device, and we’ll try again with your next answer.',
+};
+
+/* ===================== QUIZ ===================== */
+function Quiz(props: {
+  name: string; answers: Answers; step: number; retakeArea: number | null; saveStatus: SaveStatus;
+  onPick: (key: string, a: number | number[]) => void; onBack: () => void; onNext: () => void; onFinish: () => void; onNotMe: () => void;
+}) {
+  const { answers, step, retakeArea } = props;
+  const item = FLAT[step];
+  const { q } = item;
+  const a = answers[item.key];
+  const isLast = step === FLAT.length - 1;
+  const lastOfRetake = retakeArea !== null && (isLast || FLAT[step + 1].areaIndex !== retakeArea);
+  const finish = isLast || lastOfRetake;
+  const ready = hasAnswer(item, answers);
+
+  return (
+    <section className="gf-quiz">
+      <div className="gf-qcard">
+        <p className="gf-qprog">
+          Question {step + 1} of {FLAT.length} · {item.area.label} (area {item.areaIndex + 1} of {AREAS.length})
+        </p>
+        <div className="gf-qbar"><span style={{ width: `${(step / FLAT.length) * 100}%` }} /></div>
+        <h1 className="gf-qtext" id="gf-qtext">{q.q}</h1>
+        {q.hint && <p className="gf-qhint">{q.hint}</p>}
+        <div role={q.multi ? 'group' : 'radiogroup'} aria-labelledby="gf-qtext">
+          {q.options.map((opt, i) => {
+            const on = q.multi ? Array.isArray(a) && a.includes(i) : a === i;
+            return (
+              <button key={i} type="button" className="gf-qopt" role={q.multi ? 'checkbox' : 'radio'} aria-checked={on}
+                onClick={() => props.onPick(item.key, pick(q, a, i))}>
+                {q.multi && <span className="gf-box" aria-hidden="true">{on ? '✓' : ''}</span>}
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="gf-qnav">
+          <button type="button" className="gf-btn" disabled={step === 0} onClick={props.onBack}>Back</button>
+          <button type="button" className="gf-btn gf-primary" disabled={!ready}
+            onClick={() => (finish ? props.onFinish() : props.onNext())}>
+            {finish ? 'See my results' : 'Next'}
+          </button>
+        </div>
+        <p className="gf-qnote">This is not a test. There are no right or wrong answers.</p>
+        <p className="gf-qwho">
+          <span>Answering as <b>{props.name}</b> · <button type="button" className="gf-link" onClick={props.onNotMe}>Not you?</button></span>
+          <span className={`gf-save ${props.saveStatus}`} role="status">{SAVE_TEXT[props.saveStatus]}</span>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/* ===================== RESULTS DIAGRAM ===================== */
+function Results({ name, cards, saveStatus, onOpen, onRestart }: { name: string; cards: Card[]; saveStatus: SaveStatus; onOpen: (id: string) => void; onRestart: () => void }) {
+  const strong = cards.filter(c => c.level === 'strong');
+  const partly = cards.filter(c => c.level === 'partly');
+  const missing = cards.filter(c => c.level === 'missing');
+  const tips = improveTips(cards);
+  const shown = tips.slice(0, 4), more = tips.slice(4);
+
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const downloadPdf = async () => {
+    setPdfBusy(true); setPdfError('');
     try {
-      await api.sendFeedback({ clientId, sessionId: quiz.sessionId, rating, useful, wrong, wish });
-      onSent();
+      // Loaded only when needed, so the quiz itself stays small.
+      const { downloadResultsPdf } = await import('../lib/gapfinderPdf');
+      await downloadResultsPdf(cards, name);
     } catch {
-      setError('Couldn’t send just now. Check your connection and try again.');
+      setPdfError('Sorry, the PDF could not be made. Please try again.');
     } finally {
-      setBusy(false);
+      setPdfBusy(false);
     }
   };
 
+  const diagramRef = useRef<HTMLElement>(null);
+  const [wires, setWires] = useState('');
+  const edges = useMemo(() => edgesFor(cards), [cards]);
+
+  const drawWires = useCallback(() => {
+    const diagram = diagramRef.current;
+    if (!diagram) return;
+    const svg = diagram.querySelector('svg');
+    if (!svg || getComputedStyle(svg).display === 'none') { setWires(''); return; }
+    const box = diagram.getBoundingClientRect();
+    const node = (id: string) => diagram.querySelector<HTMLElement>(`[data-node="${id}"]`);
+    const incoming: Record<string, number[]> = {};
+    edges.forEach((e, i) => (incoming[e[1]] ||= []).push(i));
+    const colors = [...new Set(edges.map(e => e[2]))];
+    const defs = colors.map((c, i) =>
+      `<marker id="gf-arrow${i}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`);
+    const paths = edges.map((e, idx) => {
+      const a = node(e[0]), b = node(e[1]);
+      if (!a || !b) return '';
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const list = incoming[e[1]], i = list.indexOf(idx), n = list.length;
+      const x1 = ra.right - box.left, y1 = ra.top + ra.height / 2 - box.top, x2 = rb.left - box.left - 4;
+      const spread = n > 1 ? Math.min(rb.height - 24, n * 10) : 0;
+      const y2 = rb.top - box.top + rb.height / 2 + (n > 1 ? (i / (n - 1) - 0.5) * spread : 0);
+      const dx = Math.max(40, (x2 - x1) * 0.5);
+      return `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" fill="none" stroke="${e[2]}" stroke-width="2.6" stroke-linecap="round" opacity=".9" marker-end="url(#gf-arrow${colors.indexOf(e[2])})"/>` +
+        `<circle cx="${x1 + 22}" cy="${y1}" r="3" fill="${e[2]}" opacity=".9"/>`;
+    });
+    setWires(`<defs>${defs.join('')}</defs>${paths.join('')}`);
+  }, [edges]);
+
+  useLayoutEffect(() => {
+    drawWires();
+    const diagram = diagramRef.current;
+    if (!diagram) return;
+    // Redraw when anything in the diagram changes size (window resize, fonts loading, "+ more" opening).
+    const ro = new ResizeObserver(() => drawWires());
+    ro.observe(diagram);
+    diagram.querySelectorAll('.gf-node').forEach(n => ro.observe(n));
+    return () => ro.disconnect();
+  }, [drawWires]);
+
+  const openKey = (e: KeyboardEvent, id: string) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(id); }
+  };
+  const seg = (n: number, color: string) => (n ? <span style={{ flex: n, background: color }} /> : null);
+  const list = (cs: Card[]) => <ul>{cs.map(c => <li key={c.area.id}>{c.area.title}</li>)}</ul>;
+
   return (
-    <section className="stack mw-640" style={{ gap: 26, paddingTop: 4 }}>
-      <button className="btn btn-ghost btn-back self-start" onClick={onClose}><Icon name="back" />Back to my results</button>
-      <div className="stack gap-8">
-        <h1 style={{ margin: 0, fontSize: 'clamp(32px,5.4vw,46px)' }}>Give feedback</h1>
-        <p className="muted" style={{ margin: 0, fontSize: 16 }}>GapFinder is still a first version. Your answers help us decide what to fix.</p>
-      </div>
-      <div className="stack gap-10">
-        <h4 style={{ margin: 0 }}>How helpful was GapFinder?</h4>
-        <div className="row gap-8">{RATINGS.map(l => <button key={l} className="pill" aria-pressed={rating === l} onClick={() => setRating(l)}>{l}</button>)}</div>
-      </div>
-      <div className="stack gap-10">
-        <h4 style={{ margin: 0 }}>Which part was most useful?</h4>
-        <div className="row gap-8">{PATTERN_AREAS.map(a => <button key={a.k} className="pill" aria-pressed={useful === a.k} onClick={() => setUseful(useful === a.k ? null : a.k)}>{a.title}</button>)}</div>
-      </div>
-      <div className="field"><label htmlFor="fb-wrong">Did anything feel wrong or confusing?</label><textarea id="fb-wrong" className="input" value={wrong} maxLength={2000} onChange={e => setWrong(e.target.value)} placeholder="Optional" style={{ minHeight: 110, borderRadius: 22, fontSize: 15 }} /></div>
-      <div className="field"><label htmlFor="fb-wish">What do you wish GapFinder explained?</label><textarea id="fb-wish" className="input" value={wish} maxLength={2000} onChange={e => setWish(e.target.value)} placeholder="Optional" style={{ minHeight: 110, borderRadius: 22, fontSize: 15 }} /></div>
-      <div className="row gap-14">
-        <button className="btn btn-primary" style={{ fontSize: 16, padding: '13px 26px' }} disabled={!rating || busy} onClick={send}>{busy ? 'Sending…' : 'Send feedback'}</button>
-        {!rating && <span className="small muted">Pick how helpful it was to send.</span>}
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
+    <div className="gf-results">
+      <header className="gf-top">
+        <div>
+          <h1>{name}’s GapFinder results</h1>
+          <p className="gf-lead">End of middle school. Each line connects your answer to what colleges look for, then to your next steps.</p>
+          {saveStatus === 'error' && <p className="gf-error" role="alert">{SAVE_TEXT.error}</p>}
+        </div>
+        <div className="gf-actions">
+          <button type="button" className="gf-btn gf-primary" onClick={downloadPdf} disabled={pdfBusy}>
+            {pdfBusy ? 'Making your PDF…' : 'Download PDF'}
+          </button>
+          <button type="button" className="gf-btn" onClick={onRestart}>New quiz</button>
+        </div>
+        {pdfError && <p className="gf-error" role="alert">{pdfError}</p>}
+      </header>
+
+      <main className="gf-diagram" ref={diagramRef}>
+        <svg className="gf-wires" aria-hidden="true" dangerouslySetInnerHTML={{ __html: wires }} />
+        <div className="gf-node gf-answer gf-grade" data-node="grade">
+          <span className="gf-kicker">Your grade</span><span className="gf-value">8th grade</span><span className="gf-chev">›</span>
+        </div>
+        {cards.map((c, i) => (
+          <div key={'a' + c.area.id} className="gf-node gf-answer" role="button" tabIndex={0} data-node={'a-' + c.area.id}
+            aria-label={`See how to improve ${c.area.title}`} style={{ '--gf-row': i + 2, '--gf-order': 2 * i + 1 } as CSSProperties}
+            onClick={() => onOpen(c.area.id)} onKeyDown={e => openKey(e, c.area.id)}>
+            <span className="gf-kicker">You · {c.area.label}</span>
+            <span className="gf-value gf-small-value">{c.summary}</span>
+            <span className="gf-chev">›</span>
+          </div>
+        ))}
+        {cards.map((c, i) => (
+          <article key={'s' + c.area.id} className={`gf-node gf-status ${c.level}`} role="button" tabIndex={0} data-node={'s-' + c.area.id}
+            aria-label={`${c.area.title}, ${c.level}. See how to make it green`} style={{ '--gf-row': i + 2, '--gf-order': 2 * i + 2 } as CSSProperties}
+            onClick={e => { if (!(e.target as HTMLElement).closest('a')) onOpen(c.area.id); }}
+            onKeyDown={e => openKey(e, c.area.id)}>
+            <p className="gf-badge">{BADGE[c.level]}</p>
+            <h3>{c.area.title}</h3>
+            <p className="gf-line">What colleges look for: {c.area.look}</p>
+            <p className="gf-line">You: {c.summary}</p>
+            <p className="gf-src">{c.area.note} (<a href={c.area.src[1]} target="_blank" rel="noopener">{c.area.src[0]}</a>)</p>
+            <p className="gf-open-hint">{c.level === 'strong' ? 'See resources to go further ›' : 'See how to make this green ›'}</p>
+          </article>
+        ))}
+
+        <div className="gf-col-summary">
+          <section className="gf-node gf-summary" data-node="summary">
+            <p className="gf-kicker">You vs what colleges look for</p>
+            <p className="gf-big">{strong.length} of {cards.length} areas strong</p>
+            <div className="gf-segbar">{seg(strong.length, COLOR.strong)}{seg(partly.length, COLOR.partly)}{seg(missing.length, COLOR.missing)}</div>
+            <p className="gf-smallnote">{partly.length} partly there · {missing.length} missing · 8th grade</p>
+          </section>
+          <section className="gf-node gf-panel gf-missing-panel" data-node="missing">
+            <h2>What you’re missing</h2>
+            {missing.length ? list(missing) : <p>Nothing is missing. Nice work.</p>}
+          </section>
+          <section className="gf-node gf-panel gf-improve-panel" data-node="improve">
+            <h2>How to improve</h2>
+            {shown.length ? (
+              <>
+                <ol>{shown.map(t => <li key={t}>{t}</li>)}</ol>
+                {more.length > 0 && (
+                  <details>
+                    <summary>+ {more.length} more</summary>
+                    <ol start={5}>{more.map(t => <li key={t}>{t}</li>)}</ol>
+                  </details>
+                )}
+              </>
+            ) : <p>You are strong in every area. Keep it up.</p>}
+          </section>
+          <section className="gf-node gf-panel gf-strengths-panel" data-node="strengths">
+            <h2>Your strengths</h2>
+            {strong.length ? list(strong) : <p>Everyone starts somewhere. Try one step above this month.</p>}
+          </section>
+        </div>
+      </main>
+
+      <p className="gf-legend">Teal = strong, amber = partly there, coral = missing. Notes quote college and Washington state pages.
+        Rules change every year, so check the links and talk with your counselor.</p>
+      <p className="gf-legend">Tip: click any card to see how to make it green.</p>
+    </div>
   );
 }
 
-function FeedbackSent({ onClose, onRestart }: { onClose: () => void; onRestart: () => void }) {
+/* ===================== "MAKE IT GREEN" PANEL ===================== */
+function Drawer({ card, onClose, onRetake }: { card: Card; onClose: () => void; onRetake: (id: string) => void }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const lastFocus = document.activeElement as HTMLElement | null;
+    titleRef.current?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); lastFocus?.focus?.(); };
+  }, [onClose]);
+
+  const { area } = card;
+  const first = card.weak[0];
+
   return (
-    <section className="stack gap-18 mw-560" style={{ paddingTop: 40 }}>
-      <span style={{ width: 64, height: 64, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--color-accent-2)', color: 'var(--color-bg)' }}><Icon name="check" size={30} /></span>
-      <h1 style={{ margin: 0, fontSize: 'clamp(32px,5.4vw,46px)' }}>Thanks for the feedback</h1>
-      <p className="muted" style={{ margin: 0, fontSize: 17 }}>It’s saved, and it helps us make GapFinder better for the next student.</p>
-      <div className="row gap-10"><button className="btn btn-secondary btn-md" onClick={onClose}>Back to my results</button><button className="btn btn-ghost" style={{ fontSize: 15 }} onClick={onRestart}>Start over</button></div>
-    </section>
+    <>
+      <div className="gf-scrim" onClick={onClose} />
+      <aside className={`gf-drawer ${card.level}`} role="dialog" aria-modal="true" aria-labelledby="gf-ptitle">
+        <div className="gf-dhead">
+          <p className="gf-badge">{BADGE[card.level]}</p>
+          <h2 id="gf-ptitle" tabIndex={-1} ref={titleRef}>{area.title}</h2>
+          <p className="gf-look"><strong>What colleges look for:</strong> {area.look}</p>
+          <button type="button" className="gf-close" aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        <div className="gf-dbody">
+          {first ? (
+            <div className="gf-week"><p className="gf-week-kicker">Start this week</p><p>{first.q.tip}</p></div>
+          ) : (
+            <div className="gf-week gf-ok-week"><p className="gf-week-kicker">You’re green here</p>
+              <p>Keep doing what you’re doing. The resources below can take you further.</p></div>
+          )}
+
+          <h3>How to make this green</h3>
+          <p className="gf-muted">The card turns green when most of your answers below reach the green answer.</p>
+          <ol className="gf-steps">
+            {card.qs.map(x => {
+              const done = x.score === 2, skipped = x.score === null;
+              return (
+                <li key={x.q.q} className={`gf-step ${done ? 'done' : skipped ? 'na' : 'todo'}`}>
+                  <span className="gf-mark" aria-hidden="true">{done ? '✓' : skipped ? '–' : '→'}</span>
+                  <div>
+                    <p className="gf-sq">{x.q.q}</p>
+                    <p><strong>You:</strong> {x.label}{done && <span className="gf-ok"> Already green</span>}</p>
+                    {skipped && <p className="gf-muted">Not counted in your score.</p>}
+                    {!done && !skipped && (
+                      <>
+                        <p><strong>Green answer:</strong> {bestAnswer(x.q)}</p>
+                        <p className="gf-tip"><strong>What to do:</strong> {x.q.tip}</p>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+
+          <h3>Resources from colleges, experts, and college students</h3>
+          <ul className="gf-res">
+            {(RESOURCES[area.id] || []).map(x => (
+              <li key={x.url}>
+                <a href={x.url} target="_blank" rel="noopener">
+                  <span className="gf-rname">{x.name} ↗</span>
+                  <span className="gf-rby">{x.by}</span>
+                  <span className="gf-rwhy">{x.why}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="gf-retake" onClick={() => onRetake(area.id)}>I’ve worked on this. Update my answers</button>
+        </div>
+      </aside>
+    </>
   );
 }

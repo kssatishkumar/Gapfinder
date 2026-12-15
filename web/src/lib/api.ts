@@ -1,4 +1,4 @@
-import type { SessionPut, FeedbackPost, MentorRequestPost, SessionRow, FeedbackRow, RequestRow } from '@mbq/shared';
+import type { SessionPut, SessionRow } from '@mbq/shared';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -21,12 +21,8 @@ async function call<T>(method: string, path: string, body?: unknown, token?: str
 
 export const api = {
   saveSession: (b: SessionPut) => call<{ ok: true }>('PUT', '/sessions', b),
-  sendFeedback: (b: FeedbackPost) => call<{ id: string }>('POST', '/feedback', b),
-  requestMentor: (b: MentorRequestPost) => call<{ id: string }>('POST', '/mentor-requests', b),
   admin: {
     sessions: (token: string) => call<SessionRow[]>('GET', '/admin/sessions', undefined, token),
-    feedback: (token: string) => call<FeedbackRow[]>('GET', '/admin/feedback', undefined, token),
-    requests: (token: string) => call<RequestRow[]>('GET', '/admin/requests', undefined, token),
-    setRequestStatus: (id: string, status: string, token: string) => call('PATCH', '/admin/requests/' + encodeURIComponent(id), { status }, token),
+    deleteSession: (id: string, token: string) => call<{ ok: true }>('DELETE', '/admin/sessions/' + encodeURIComponent(id), undefined, token),
   },
 };

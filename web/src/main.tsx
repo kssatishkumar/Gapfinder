@@ -1,17 +1,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import './styles/organic.css';
-import './styles/app.css';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import './styles/site.css';
 import { Layout } from './components/Layout';
 import { Home } from './pages/Home';
 import { GapFinder } from './pages/GapFinder';
-import { Mentors } from './pages/Mentors';
-import { Tips } from './pages/Tips';
 import { Admin } from './pages/Admin';
 import { NotFound } from './pages/NotFound';
-import { SchoolReview } from './pages/SchoolReview';
-import { Story } from './pages/Story';
+
+/* Addresses from earlier versions of the site, so old links keep working. */
+const TO_QUIZ = ['snapshot', 'snapshot.html'];
+const TO_HOME = ['mentors', 'tips/*', 'how-plans-change', 'school-review'];
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -20,11 +19,9 @@ createRoot(document.getElementById('root')!).render(
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="gapfinder" element={<GapFinder />} />
-          <Route path="mentors" element={<Mentors />} />
-          <Route path="tips/:tipId?" element={<Tips />} />
           <Route path="admin" element={<Admin />} />
-          <Route path="school-review" element={<SchoolReview />} />
-          <Route path="how-plans-change" element={<Story />} />
+          {TO_QUIZ.map(p => <Route key={p} path={p} element={<Navigate to="/gapfinder" replace />} />)}
+          {TO_HOME.map(p => <Route key={p} path={p} element={<Navigate to="/" replace />} />)}
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

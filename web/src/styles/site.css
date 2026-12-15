@@ -1,0 +1,71 @@
+/* Site-wide design, taken from the GapFinder quiz: dotted paper background, system font,
+   purple accents, white cards with a lavender border. gapfinder.css builds on these tokens. */
+:root {
+  --gf-bg: #f5f5f2; --gf-dot: #d9d9d3; --gf-ink: #1d2027; --gf-muted: #5d6470;
+  --gf-purple: #6b4ce6; --gf-purple-soft: #f3f0ff; --gf-purple-line: #a48cf5; --gf-card-line: #ddd8f5;
+  --gf-teal: #5fc2b5; --gf-teal-dark: #2f8f83; --gf-teal-soft: #eaf7f5;
+  --gf-amber: #ecb94f;
+  --gf-coral: #ef8264; --gf-coral-dark: #c2533a; --gf-coral-soft: #fdeee9;
+  --gf-night: #1b1e26;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--gf-ink); line-height: 1.45;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background-color: var(--gf-bg);
+  background-image: radial-gradient(var(--gf-dot) 1.2px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+h1, h2, h3 { line-height: 1.3; }
+a { color: var(--gf-purple); }
+button { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid #f5a623; outline-offset: 2px; }
+
+/* ---------- Shell ---------- */
+.site { min-height: 100vh; display: flex; flex-direction: column; }
+.site-header {
+  max-width: 1500px; width: 100%; margin: 0 auto; padding: 18px 32px 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.site-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--gf-ink); text-decoration: none; font-weight: 750; font-size: 18px; }
+.site-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--gf-purple); box-shadow: 7px 0 0 -3px var(--gf-teal); }
+.site-nav { display: flex; gap: 6px; }
+.site-nav a { font-size: 14px; font-weight: 700; color: var(--gf-purple); text-decoration: none; border-radius: 999px; padding: 5px 14px; border: 1.5px solid transparent; }
+.site-nav a:hover { border-color: var(--gf-card-line); background: #fff; }
+.site-nav a.active { background: #fff; border-color: var(--gf-card-line); }
+.site-footer {
+  max-width: 1500px; width: 100%; margin: 0 auto; padding: 20px 32px 28px;
+  display: flex; gap: 8px 20px; flex-wrap: wrap; align-items: baseline;
+  color: var(--gf-muted); font-size: 13px; border-top: 1.5px solid var(--gf-card-line);
+}
+.site-footer-brand { font-weight: 750; color: var(--gf-ink); }
+
+/* ---------- Simple centered card (404) ---------- */
+.site-center { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
+.site-card {
+  background: #fff; width: 100%; max-width: 620px; border-radius: 16px; padding: 26px;
+  border: 1.5px solid var(--gf-card-line); box-shadow: 0 14px 30px -16px rgba(30,30,60,.4);
+}
+.site-card h1 { margin: 0 0 8px; font-size: 24px; }
+.site-card p { margin: 0 0 18px; color: var(--gf-muted); }
+.site-btn {
+  display: inline-block; font: inherit; font-weight: 600; text-decoration: none; color: #fff; background: var(--gf-purple);
+  border: 2px solid var(--gf-purple); border-radius: 10px; padding: 9px 18px;
+}
+.site-btn:hover { color: #fff; filter: brightness(1.08); }
+
+@media (max-width: 600px) {
+  .site-header, .site-footer { padding-left: 18px; padding-right: 18px; }
+}
+
+/* In-page confirmation dialog (components/ConfirmDialog.tsx) */
+.site-dialog-scrim { position: fixed; inset: 0; z-index: 50; background: rgba(20,22,30,.4); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.site-dialog { background: #fff; border-radius: 14px; padding: 20px 22px; width: min(420px, 100%); box-shadow: 0 24px 48px -16px rgba(0,0,0,.45); }
+.site-dialog h2 { margin: 0 0 8px; font-size: 19px; }
+.site-dialog p { margin: 0 0 18px; color: var(--gf-muted); font-size: 14.5px; line-height: 1.45; }
+.site-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.site-dialog-btn { font: inherit; font-weight: 600; font-size: 14px; border: 2px solid var(--gf-purple); background: #fff; color: var(--gf-purple); border-radius: 10px; padding: 8px 16px; cursor: pointer; }
+.site-dialog-btn.primary { background: var(--gf-purple); color: #fff; }
+.site-dialog-btn.danger { background: var(--gf-coral-dark); border-color: var(--gf-coral-dark); }

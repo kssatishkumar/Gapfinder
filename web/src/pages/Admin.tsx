@@ -1,223 +1,240 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AREAS, ALL_AREAS, PATTERN_AREAS, PATHWAY_AREAS, assessmentQuestions, assessmentComplete, findInsights, isPatternAnswers, MENTOR_SEED, REQUEST_STATUSES, summarize, sessionsCsv, feedbackCsv, overviewCsv, csvDate, type SessionRow, type FeedbackRow, type RequestRow } from '@mbq/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/admin.css';
+import { AREAS, BADGE, FLAT, answeredCount, evaluateArea, type Level, type SessionRow } from '@mbq/shared';
 import { api, ApiError } from '../lib/api';
 import { completeSignIn, currentToken, fetchAuthConfig, forgetToken, signIn, signOut, type AuthConfig } from '../lib/auth';
+import { answerLabel, sessionsCsv } from '../lib/adminCsv';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 
-const areaTitle = (k: string | null) => ALL_AREAS.find(a => a.k === k)?.title ?? '—';
-const mentorName = (id: string) => MENTOR_SEED.find(m => m.id === id)?.name ?? id;
-const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString() : '—');
-const newestFirst = <T extends { createdAt: number }>(rows: T[]) => [...rows].sort((a, b) => b.createdAt - a.createdAt);
-
-interface Data { sessions: SessionRow[]; feedback: FeedbackRow[]; requests: RequestRow[] }
-
-type View =
-  | { s: 'loading' }
-  | { s: 'error'; msg: string }
-  | { s: 'signedOut'; cfg: AuthConfig; msg?: string }
-  | { s: 'in'; cfg: AuthConfig; token: string; email: string | null; data: Data };
-
-const TABS = ['Overview', 'Mentor requests', 'Feedback', 'Quiz sessions'] as const;
-type Tab = (typeof TABS)[number];
-
-interface Export { label: string; file: string; csv: (d: Data) => string; empty: (d: Data) => boolean }
-/** CSV downloads offered on each tab. Mentor requests has none: they hold parents' emails, which stay behind the sign-in. */
-const EXPORTS: Partial<Record<Tab, Export[]>> = {
-  Overview: [{ label: 'Download CSV', file: 'overview', csv: d => overviewCsv(d.sessions, d.feedback), empty: () => false }],
-  Feedback: [{ label: 'Download CSV', file: 'feedback', csv: d => feedbackCsv(d.feedback), empty: d => !d.feedback.length }],
-  'Quiz sessions': [
-    { label: 'Download CSV', file: 'quiz-sessions', csv: d => sessionsCsv(d.sessions), empty: d => !d.sessions.length },
-    { label: 'Download without names', file: 'quiz-sessions-no-names', csv: d => sessionsCsv(d.sessions, { names: false }), empty: d => !d.sessions.length },
-  ],
-};
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-async function loadData(token: string): Promise<Data> {
-  const [sessions, feedback, requests] = await Promise.all([api.admin.sessions(token), api.admin.feedback(token), api.admin.requests(token)]);
-  return { sessions: newestFirst(sessions), feedback: newestFirst(feedback), requests: newestFirst(requests) };
-}
+const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const LEVELS: Level[] = ['strong', 'partly', 'missing'];
 
 export function Admin() {
-  const [view, setView] = useState<View>({ s: 'loading' });
-
-  // Loading the data doubles as the sign-in check: API Gateway answers 401 for a missing or expired token.
-  const refresh = useCallback(async (cfg: AuthConfig, msg?: string) => {
-    const cur = currentToken(cfg);
-    if (!cur) return setView({ s: 'signedOut', cfg, msg });
-    try {
-      setView({ s: 'in', cfg, token: cur.token, email: cur.email, data: await loadData(cur.token) });
-    } catch (e) {
-      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { forgetToken(); return setView({ s: 'signedOut', cfg, msg: 'Your session ended. Sign in again.' }); }
-      setView({ s: 'error', msg: 'Couldn’t reach the server. Refresh to try again.' });
-    }
-  }, []);
+  const [cfg, setCfg] = useState<AuthConfig | null>(null);
+  const [user, setUser] = useState<{ token: string; email: string | null } | null>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     (async () => {
-      let cfg: AuthConfig;
-      try { cfg = await fetchAuthConfig(); } catch { return setView({ s: 'error', msg: 'Couldn’t load the sign-in settings. Refresh to try again.' }); }
-      let msg: string | undefined;
-      try { await completeSignIn(cfg); } catch (e) { msg = (e as Error).message; }
-      await refresh(cfg, msg);
+      try {
+        const c = await fetchAuthConfig();
+        setCfg(c);
+        await completeSignIn(c);
+        setUser(currentToken(c));
+      } catch (e) {
+        setCfg(prev => prev ?? { mode: 'none' });
+        setError(e instanceof Error ? e.message : 'Could not load sign-in settings.');
+      }
     })();
-  }, [refresh]);
+  }, []);
+
+  if (!cfg) return <main className="ad"><p className="ad-muted">Loading…</p></main>;
+  if (cfg.mode === 'none') return <main className="ad"><div className="ad-card"><h1>Admin</h1><p>Admin sign-in isn’t set up for this site.</p></div></main>;
+  if (!user) {
+    return (
+      <main className="ad ad-center">
+        <div className="ad-card ad-signin">
+          <h1>GapFinder admin</h1>
+          <p>See the students who took GapFinder, their results, and download them as a spreadsheet.</p>
+          {error && <p className="ad-error" role="alert">{error}</p>}
+          {cfg.mode === 'cognito' && <button type="button" className="ad-btn ad-primary" onClick={() => signIn(cfg)}>Sign in</button>}
+        </div>
+      </main>
+    );
+  }
+  return <Dashboard cfg={cfg} user={user} onSignedOut={() => { forgetToken(); setUser(null); }} />;
+}
+
+function Dashboard({ cfg, user, onSignedOut }: { cfg: AuthConfig; user: { token: string; email: string | null }; onSignedOut: () => void }) {
+  const [rows, setRows] = useState<SessionRow[] | null>(null);
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [show, setShow] = useState<'all' | 'finished' | 'in-progress'>('all');
+  const [open, setOpen] = useState<SessionRow | null>(null);
+  const [deleting, setDeleting] = useState<SessionRow | null>(null);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const data = await api.admin.sessions(user.token);
+      setRows(data.sort((a, b) => b.updatedAt - a.updatedAt));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return onSignedOut();
+      setError('Could not load the results. Try again in a moment.');
+    }
+  }, [user.token, onSignedOut]);
+  useEffect(() => { load(); }, [load]);
+
+  const finished = useMemo(() => (rows ?? []).filter(r => r.completedAt), [rows]);
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (rows ?? []).filter(r =>
+      (show === 'all' || (show === 'finished') === !!r.completedAt) && (!q || r.name.toLowerCase().includes(q)));
+  }, [rows, query, show]);
+
+  // Across finished quizzes: how many students are strong / partly there / missing in each area.
+  const byArea = useMemo(() => AREAS.map(area => {
+    const counts = { strong: 0, partly: 0, missing: 0 };
+    finished.forEach(r => { const c = evaluateArea(area, r.answers); if (c) counts[c.level]++; });
+    return { area, counts };
+  }), [finished]);
+
+  const download = () => {
+    const blob = new Blob([sessionsCsv(visible)], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `gapfinder-students-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const remove = async (r: SessionRow) => {
+    setDeleting(null);
+    try {
+      await api.admin.deleteSession(r.id, user.token);
+      setRows(prev => (prev ?? []).filter(x => x.id !== r.id));
+      setOpen(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return onSignedOut();
+      if (e instanceof ApiError && e.status === 404) { setOpen(null); return load(); }
+      setError(`Could not delete ${r.name}’s quiz. Try again.`);
+    }
+  };
 
   return (
-    <main className="wrap page gap-22">
-      <div className="row gap-10">
-        <h1 className="h-page">Admin</h1>
-        {view.s === 'in' && (
-          <div className="row gap-10 ml-auto">
-            {view.email && <span className="small muted">{view.email}</span>}
-            <button className="btn btn-ghost" onClick={() => refresh(view.cfg)}>Refresh</button>
-            {view.cfg.mode === 'cognito' && <button className="btn btn-ghost" onClick={() => signOut(view.cfg)}>Sign out</button>}
-          </div>
-        )}
-      </div>
-      {view.s === 'loading' && <p className="muted">Loading…</p>}
-      {view.s === 'error' && <p className="error" role="alert">{view.msg}</p>}
-      {view.s === 'signedOut' && <SignIn cfg={view.cfg} msg={view.msg} />}
-      {view.s === 'in' && <Dashboard token={view.token} data={view.data} onChanged={() => refresh(view.cfg)} />}
+    <main className="ad">
+      <header className="ad-head">
+        <div>
+          <h1>GapFinder admin</h1>
+          <p className="ad-muted">Signed in as {user.email ?? 'admin'}</p>
+        </div>
+        <div className="ad-actions">
+          <button type="button" className="ad-btn" onClick={load}>Refresh</button>
+          <button type="button" className="ad-btn" onClick={() => { onSignedOut(); signOut(cfg); }}>Sign out</button>
+        </div>
+      </header>
+
+      {error && <p className="ad-error" role="alert">{error}</p>}
+      {!rows ? <p className="ad-muted">Loading results…</p> : (
+        <>
+          <section className="ad-stats">
+            <div className="ad-stat ad-night"><span>Students</span><b>{rows.length}</b></div>
+            <div className="ad-stat"><span>Finished</span><b>{finished.length}</b></div>
+            <div className="ad-stat"><span>In progress</span><b>{rows.length - finished.length}</b></div>
+          </section>
+
+          <section className="ad-card">
+            <h2>By area <span className="ad-muted">(finished quizzes)</span></h2>
+            {finished.length === 0 ? <p className="ad-muted">No finished quizzes yet.</p> : (
+              <ul className="ad-areas">
+                {byArea.map(({ area, counts }) => (
+                  <li key={area.id}>
+                    <span className="ad-area-name">{area.title}</span>
+                    <span className="ad-bar" aria-label={`${counts.strong} strong, ${counts.partly} partly there, ${counts.missing} missing`}>
+                      {LEVELS.map(l => counts[l] ? <span key={l} className={l} style={{ flex: counts[l] }} /> : null)}
+                    </span>
+                    <span className="ad-counts">{counts.strong} · {counts.partly} · {counts.missing}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="ad-legend"><i className="strong" /> strong <i className="partly" /> partly there <i className="missing" /> missing</p>
+          </section>
+
+          <section className="ad-card">
+            <div className="ad-tools">
+              <h2>Students</h2>
+              <input className="ad-input" type="search" placeholder="Search by name" value={query} onChange={e => setQuery(e.target.value)} aria-label="Search by name" />
+              <select className="ad-input" value={show} onChange={e => setShow(e.target.value as typeof show)} aria-label="Show">
+                <option value="all">All</option>
+                <option value="finished">Finished</option>
+                <option value="in-progress">In progress</option>
+              </select>
+              <button type="button" className="ad-btn ad-primary" onClick={download} disabled={!visible.length}>Download CSV</button>
+            </div>
+            {visible.length === 0 ? <p className="ad-muted">{rows.length ? 'No students match.' : 'Nobody has taken GapFinder yet.'}</p> : (
+              <div className="ad-table-wrap">
+                <table className="ad-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th><th>Progress</th><th>Last saved</th>
+                      <th>Areas <span className="ad-muted">({AREAS.map(a => a.label.split(' ')[0]).join(', ')})</span></th>
+                      <th><span className="ad-sr">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map(r => (
+                      <tr key={r.id}>
+                        <td><button type="button" className="ad-name" onClick={() => setOpen(r)}>{r.name}</button></td>
+                        <td>{r.completedAt ? <span className="ad-done">Finished</span> : `${answeredCount(r.answers)} of ${FLAT.length}`}</td>
+                        <td>{when(r.updatedAt)}</td>
+                        <td>
+                          <span className="ad-dots">
+                            {AREAS.map(a => {
+                              const level = evaluateArea(a, r.answers)?.level;
+                              return <i key={a.id} className={level ?? 'none'} title={`${a.title}: ${level ? BADGE[level] : 'not answered yet'}`} />;
+                            })}
+                          </span>
+                        </td>
+                        <td className="ad-row-actions">
+                          <button type="button" className="ad-btn ad-small" onClick={() => setOpen(r)}>View</button>
+                          <button type="button" className="ad-btn ad-small ad-danger" onClick={() => setDeleting(r)}>Delete</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="ad-muted ad-note">The CSV includes the students shown above, with each area’s result and every answer.</p>
+          </section>
+        </>
+      )}
+      {open && <StudentPanel row={open} onClose={() => setOpen(null)} onDelete={() => setDeleting(open)} />}
+      {deleting && <ConfirmDialog title={`Delete ${deleting.name}’s quiz?`} message="Their name and all their answers are removed for good. This can’t be undone."
+        confirmLabel="Delete" danger onConfirm={() => remove(deleting)} onCancel={() => setDeleting(null)} />}
     </main>
   );
 }
 
-function SignIn({ cfg, msg }: { cfg: AuthConfig; msg?: string }) {
-  const [busy, setBusy] = useState(false);
-  if (cfg.mode !== 'cognito') {
-    return <p className="error" role="alert">Admin sign-in isn’t set up for this site. See “Admin sign-in” in the README.</p>;
-  }
-  return (
-    <div className="card stack gap-14" style={{ padding: 26, maxWidth: 460 }}>
-      <p style={{ margin: 0, fontSize: 15 }}>Sign in with your admin account.</p>
-      {msg && <p className="error" role="alert">{msg}</p>}
-      <button className="btn btn-primary self-start" disabled={busy} onClick={() => { setBusy(true); signIn(cfg).catch(() => setBusy(false)); }}>{busy ? 'Opening sign-in…' : 'Sign in'}</button>
-    </div>
-  );
-}
+function StudentPanel({ row, onClose, onDelete }: { row: SessionRow; onClose: () => void; onDelete: () => void }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const last = document.activeElement as HTMLElement | null;
+    titleRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); last?.focus?.(); };
+  }, [onClose]);
 
-function Dashboard({ token, data, onChanged }: { token: string; data: Data; onChanged: () => void }) {
-  const [tab, setTab] = useState<Tab>('Overview');
-  const exportAs = (e: Export) => download(`mybigquest-${e.file}-${csvDate(Date.now()).slice(0, 10)}.csv`, e.csv(data));
   return (
     <>
-      <div className="row gap-8">
-        <div className="row gap-8" role="tablist">
-          {TABS.map(t => <button key={t} role="tab" className="filter" aria-selected={tab === t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}
+      <div className="ad-scrim" onClick={onClose} />
+      <aside className="ad-panel" role="dialog" aria-modal="true" aria-labelledby="ad-ptitle">
+        <div className="ad-phead">
+          <h2 id="ad-ptitle" tabIndex={-1} ref={titleRef}>{row.name}</h2>
+          <p className="ad-muted">
+            Started {when(row.createdAt)} · {row.completedAt ? `finished ${when(row.completedAt)}` : `${answeredCount(row.answers)} of ${FLAT.length} answered`}
+          </p>
+          <button type="button" className="ad-close" aria-label="Close" onClick={onClose}>×</button>
         </div>
-        <div className="row gap-8 ml-auto">
-          {(EXPORTS[tab] ?? []).map((e, i) => (
-            <button key={e.file} className={i === 0 ? 'btn btn-secondary' : 'btn btn-ghost'} disabled={e.empty(data)} onClick={() => exportAs(e)}>{e.label}</button>
-          ))}
+        <div className="ad-pbody">
+          {AREAS.map(area => {
+            const card = evaluateArea(area, row.answers);
+            return (
+              <section key={area.id} className={`ad-area ${card?.level ?? 'none'}`}>
+                <h3><span>{card ? BADGE[card.level] : 'Not finished'}</span>{area.title}</h3>
+                <ol>
+                  {area.questions.map((q, i) => (
+                    <li key={i}><span className="ad-q">{q.q}</span> {answerLabel(q, row.answers[area.id + i]) || <em className="ad-muted">no answer yet</em>}</li>
+                  ))}
+                </ol>
+              </section>
+            );
+          })}
+          <button type="button" className="ad-btn ad-danger ad-wide" onClick={onDelete}>Delete {row.name}’s quiz</button>
         </div>
-      </div>
-      {tab === 'Overview' && <Overview data={data} />}
-      {tab === 'Mentor requests' && <Requests token={token} rows={data.requests} onChanged={onChanged} />}
-      {tab === 'Feedback' && <Feedback rows={data.feedback} />}
-      {tab === 'Quiz sessions' && <Sessions rows={data.sessions} />}
+      </aside>
     </>
-  );
-}
-
-function Overview({ data }: { data: Data }) {
-  const finished = useMemo(() => data.sessions.filter(s => s.completedAt), [data.sessions]);
-  const areas = useMemo(() => {
-    const counts = Object.fromEntries(AREAS.map(a => [a.k, { gap: 0, partly: 0, covered: 0 }]));
-    for (const s of finished.filter(s => !isPatternAnswers(s.answers))) for (const [k, v] of Object.entries(summarize(s.answers).statuses)) counts[k][v]++;
-    return counts;
-  }, [finished]);
-  const ratings = data.feedback.reduce<Record<string, number>>((acc, f) => ({ ...acc, [f.rating]: (acc[f.rating] ?? 0) + 1 }), {});
-  const tiles: [string, number][] = [
-    ['Quizzes started', data.sessions.length], ['Quizzes finished', finished.length],
-    ['Feedback', data.feedback.length], ['New mentor requests', data.requests.filter(r => r.status === 'new').length],
-  ];
-  return (
-    <div className="stack gap-22">
-      <div className="grid auto-280" style={{ gap: 14 }}>
-        {tiles.map(([l, v]) => <div key={l} className="card" style={{ padding: 20, gap: 4 }}><span className="small muted">{l}</span><span className="stat" style={{ fontSize: 34 }}>{v}</span></div>)}
-      </div>
-      <div className="card scroll-x" style={{ padding: 22, gap: 12 }}>
-        <h4 style={{ margin: 0 }}>Legacy checklist results</h4>
-        <table className="table admin-table">
-          <thead><tr><th>Area</th><th>Gap</th><th>Partly</th><th>Covered</th></tr></thead>
-          <tbody>{AREAS.map(a => <tr key={a.k}><td>{a.title}</td><td>{areas[a.k].gap}</td><td>{areas[a.k].partly}</td><td>{areas[a.k].covered}</td></tr>)}</tbody>
-        </table>
-      </div>
-      <div className="card scroll-x" style={{ padding: 22, gap: 12 }}>
-        <h4 style={{ margin: 0 }}>New reflection: possible patterns</h4>
-        <p style={{ margin: 0 }}>These count patterns surfaced, not admissions ratings. Older checklist results remain separate.</p>
-        <table className="table admin-table"><thead><tr><th>Pattern</th><th>Surfaced</th></tr></thead><tbody>{[...PATTERN_AREAS,...PATHWAY_AREAS].map(a => <tr key={a.k}><td>{a.title}</td><td>{finished.filter(s => isPatternAnswers(s.answers) && assessmentComplete(s.answers) && findInsights(s.answers).some(i => i.id === a.k)).length}</td></tr>)}</tbody></table>
-      </div>
-      <div className="card" style={{ padding: 22, gap: 8 }}>
-        <h4 style={{ margin: 0 }}>Feedback ratings</h4>
-        {Object.keys(ratings).length ? Object.entries(ratings).map(([r, n]) => <span key={r}>{r}: <b>{n}</b></span>) : <span className="muted">None yet.</span>}
-      </div>
-    </div>
-  );
-}
-
-function Requests({ token, rows, onChanged }: { token: string; rows: RequestRow[]; onChanged: () => void }) {
-  const [saving, setSaving] = useState('');
-  const [error, setError] = useState('');
-  if (!rows.length) return <p className="muted">No mentor requests yet.</p>;
-  const change = async (id: string, status: string) => {
-    setSaving(id); setError('');
-    try { await api.admin.setRequestStatus(id, status, token); onChanged(); }
-    catch { setError('Couldn’t update that request. Try again.'); }
-    finally { setSaving(''); }
-  };
-  return (
-    <div className="card scroll-x" style={{ padding: 22 }}>
-      {error && <p className="error" role="alert">{error}</p>}
-      <table className="table admin-table">
-        <thead><tr><th>When</th><th>Mentor</th><th>Grade</th><th>Message</th><th>Parent email</th><th>Status</th></tr></thead>
-        <tbody>{rows.map(r => (
-          <tr key={r.id}>
-            <td>{when(r.createdAt)}</td><td>{mentorName(r.mentorId)}</td><td>{r.grade ?? '—'}</td>
-            <td style={{ minWidth: 260, whiteSpace: 'pre-wrap' }}>{r.message}</td>
-            <td><a href={'mailto:' + r.parentEmail}>{r.parentEmail}</a></td>
-            <td><select className="input" value={r.status} disabled={saving === r.id} onChange={e => change(r.id, e.target.value)} aria-label="Status">{REQUEST_STATUSES.map(s => <option key={s}>{s}</option>)}</select></td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
-  );
-}
-
-function Feedback({ rows }: { rows: FeedbackRow[] }) {
-  if (!rows.length) return <p className="muted">No feedback yet.</p>;
-  return (
-    <div className="card scroll-x" style={{ padding: 22 }}>
-      <table className="table admin-table">
-        <thead><tr><th>When</th><th>Rating</th><th>Most useful</th><th>Felt wrong</th><th>Wishes</th></tr></thead>
-        <tbody>{rows.map(f => <tr key={f.id}><td>{when(f.createdAt)}</td><td>{f.rating}</td><td>{areaTitle(f.useful)}</td><td style={{ whiteSpace: 'pre-wrap' }}>{f.wrong || '—'}</td><td style={{ whiteSpace: 'pre-wrap' }}>{f.wish || '—'}</td></tr>)}</tbody>
-      </table>
-    </div>
-  );
-}
-
-function Sessions({ rows }: { rows: SessionRow[] }) {
-  if (!rows.length) return <p className="muted">No quiz sessions yet.</p>;
-  return (
-    <div className="card scroll-x" style={{ padding: 22 }}>
-      <table className="table admin-table">
-        <thead><tr><th>Started</th><th>Name</th><th>Grade</th><th>Progress</th><th>Gaps / partly / covered</th></tr></thead>
-        <tbody>{rows.map(s => {
-          const sum = summarize(s.answers);
-          return (
-            <tr key={s.id}><td>{when(s.createdAt)}</td><td>{s.name || '—'}</td><td>{sum.grade ?? '—'}</td>
-              <td>{s.completedAt ? 'Finished' : `Question ${Math.min(s.pos + 1, assessmentQuestions(s.answers).length)} of ${assessmentQuestions(s.answers).length}`}</td>
-              <td>{s.completedAt ? `${sum.gapCount} / ${sum.partlyCount} / ${sum.coveredCount}` : '—'}</td></tr>
-          );
-        })}</tbody>
-      </table>
-    </div>
   );
 }
