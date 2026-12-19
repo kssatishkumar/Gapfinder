@@ -8,6 +8,7 @@ import { loadSaved, save, startFresh } from '../lib/gapfinderStore';
 import { api } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FeedbackForm } from '../components/FeedbackForm';
+import { Summary } from '../components/Summary';
 import { flushFeedbackOutbox } from '../lib/feedback';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -25,6 +26,7 @@ export function GapFinder() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [feedbackAsked, setFeedbackAsked] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
 
   // Keep a copy on this device right away...
   useEffect(() => { save({ ...ids, name, answers, step, showResults }); }, [ids, name, answers, step, showResults]);
@@ -65,7 +67,7 @@ export function GapFinder() {
     setAsking(null);
     const s = startFresh();
     setIds({ sessionId: s.sessionId, clientId: s.clientId });
-    setName(''); setAnswers({}); setStep(0); setRetakeArea(null); setShowResults(false); setSaveStatus('idle'); setFeedbackOpen(false); setFeedbackSent(false); setFeedbackAsked(false);
+    setName(''); setAnswers({}); setStep(0); setRetakeArea(null); setShowResults(false); setSaveStatus('idle'); setFeedbackOpen(false); setFeedbackSent(false); setFeedbackAsked(false); setShowSummary(false);
     window.scrollTo(0, 0);
   };
   const retake = (areaId: string) => {
@@ -74,6 +76,7 @@ export function GapFinder() {
     setRetakeArea(idx);
     setStep(FLAT.findIndex(f => f.areaIndex === idx));
     setShowResults(false);
+    setShowSummary(false);
     window.scrollTo(0, 0);
   };
 
@@ -81,9 +84,11 @@ export function GapFinder() {
 
   return (
     <div className="gf">
-      {showResults ? (
+      {showResults && showSummary ? (
+        <Summary name={name} cards={cards} onBack={() => { setShowSummary(false); window.scrollTo(0, 0); }} onOpen={setOpenArea} />
+      ) : showResults ? (
         <Results name={name} cards={cards} saveStatus={saveStatus} onOpen={setOpenArea}
-          feedbackSent={feedbackSent} onFeedback={() => setFeedbackOpen(true)}
+          feedbackSent={feedbackSent} onFeedback={() => setFeedbackOpen(true)} onSummary={() => setShowSummary(true)}
           onRestart={() => setAsking({ title: 'Start a new quiz?', message: 'This clears your answers from this device. Your saved results stay with the GapFinder team.' })} />
       ) : (
         <Quiz
@@ -201,9 +206,9 @@ function Quiz(props: {
 }
 
 /* ===================== RESULTS DIAGRAM ===================== */
-function Results({ name, cards, saveStatus, onOpen, onRestart, feedbackSent, onFeedback }: {
+function Results({ name, cards, saveStatus, onOpen, onRestart, feedbackSent, onFeedback, onSummary }: {
   name: string; cards: Card[]; saveStatus: SaveStatus; onOpen: (id: string) => void; onRestart: () => void;
-  feedbackSent: boolean; onFeedback: () => void;
+  feedbackSent: boolean; onFeedback: () => void; onSummary: () => void;
 }) {
   const strong = cards.filter(c => c.level === 'strong');
   const partly = cards.filter(c => c.level === 'partly');
@@ -285,7 +290,8 @@ function Results({ name, cards, saveStatus, onOpen, onRestart, feedbackSent, onF
             : <>Was this helpful? <button type="button" onClick={onFeedback}>Tell us what to improve</button> (1 minute)</>}</p>
         </div>
         <div className="gf-actions">
-          <button type="button" className="gf-btn gf-primary" onClick={downloadPdf} disabled={pdfBusy}>
+          <button type="button" className="gf-btn gf-primary" onClick={onSummary}>My plan and resources</button>
+          <button type="button" className="gf-btn" onClick={downloadPdf} disabled={pdfBusy}>
             {pdfBusy ? 'Making your PDF…' : 'Download PDF'}
           </button>
           <button type="button" className="gf-btn" onClick={onFeedback} disabled={feedbackSent}>{feedbackSent ? 'Feedback sent' : 'Give feedback'}</button>
